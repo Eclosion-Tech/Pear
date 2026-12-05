@@ -192,7 +192,10 @@ function SidebarItem({
             e.stopPropagation();
             if (hasChildren) onToggleExpand(id);
           }}
-          className={`shrink-0 w-4 h-4 flex items-center justify-center text-neutral-400 dark:text-neutral-600 ${
+          aria-expanded={hasChildren ? isExpanded : undefined}
+          aria-label={`${isExpanded ? "Collapse" : "Expand"} ${page.title}`}
+          disabled={!hasChildren}
+          className={`shrink-0 w-8 h-10 md:w-4 md:h-4 flex items-center justify-center text-neutral-400 dark:text-neutral-600 ${
             hasChildren ? "hover:text-neutral-700 dark:hover:text-neutral-300" : "pointer-events-none"
           }`}
         >
@@ -216,7 +219,7 @@ function SidebarItem({
 
         {/* Icon + title */}
         <div
-          className="flex-1 flex items-center gap-1.5 min-w-0"
+          className="flex-1 flex items-center gap-1.5 min-w-0 min-h-10 md:min-h-0"
           onClick={(e) => onItemClick(e, page)}
         >
           <button
@@ -236,7 +239,7 @@ function SidebarItem({
               onClose={onCloseEmojiPicker}
             />
           )}
-          <span className="truncate">{page.title}</span>
+          <button type="button" className="min-w-0 flex-1 truncate text-left max-md:min-h-10">{page.title || "Untitled"}</button>
         </div>
       </div>
 
@@ -280,7 +283,7 @@ function SidebarItem({
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 
-export function Sidebar() {
+export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
   const activeId = pathname?.split("/").pop() ?? undefined;
@@ -506,6 +509,7 @@ export function Sidebar() {
       return;
     }
     setSelectionAnchor(id);
+    onNavigate();
     router.push(`/workspace/${page.id}`);
   }
 
@@ -651,7 +655,17 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="w-56 flex-shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex flex-col h-screen">
+    <>
+    <aside
+      id="workspace-navigation"
+      aria-label="Workspace navigation"
+      onKeyDown={(event) => {
+        if (mobileOpen && event.key === "Escape" && !event.defaultPrevented && !contextMenu && emojiPickerPageId == null && !selectedIds.size) {
+          onNavigate();
+        }
+      }}
+      className={`min-h-0 w-full flex-1 flex-col bg-neutral-50 dark:bg-neutral-950 md:flex md:w-56 md:flex-none md:border-r md:border-neutral-200 dark:md:border-neutral-800 ${mobileOpen ? "flex" : "hidden"}`}
+    >
       {/* Header */}
       <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
         <div className="flex items-center gap-2">
@@ -735,8 +749,8 @@ export function Sidebar() {
 
         {/* Trash + Settings */}
         <button
-          onClick={() => router.push("/workspace/trash")}
-          className={`w-full text-left px-2 py-1.5 rounded text-sm transition-colors mt-2 ${
+          onClick={() => { onNavigate(); router.push("/workspace/trash"); }}
+          className={`w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-sm transition-colors mt-2 ${
             activeId === "trash"
               ? "bg-neutral-200 dark:bg-neutral-800 text-neutral-900 dark:text-white"
               : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white"
@@ -751,8 +765,8 @@ export function Sidebar() {
           )}
         </button>
         <button
-          onClick={() => router.push("/workspace/settings")}
-          className={`w-full text-left px-2 py-1.5 rounded text-sm transition-colors ${
+          onClick={() => { onNavigate(); router.push("/workspace/settings"); }}
+          className={`w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-sm transition-colors ${
             activeId === "settings"
               ? "bg-neutral-200 dark:bg-neutral-800 text-neutral-900 dark:text-white"
               : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white"
@@ -787,18 +801,18 @@ export function Sidebar() {
       )}
 
       {/* New page buttons */}
-      <div className="px-2 py-2 border-t border-neutral-200 dark:border-neutral-800 space-y-1">
+      <div className="grid grid-cols-2 gap-1 px-2 py-2 border-t border-neutral-200 dark:border-neutral-800 md:block md:space-y-1">
         <button
           onClick={() => handleNewPage(undefined, "Doc")}
           disabled={isCreating || !isActive}
-          className="w-full text-left px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
+          className="w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
         >
           + New page
         </button>
         <button
           onClick={() => handleNewPage(undefined, "Database")}
           disabled={isCreating || !isActive}
-          className="w-full text-left px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
+          className="w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
         >
           + New database
         </button>
@@ -825,8 +839,9 @@ export function Sidebar() {
         />
       )}
 
-      <QuickSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </aside>
+    <QuickSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} onNavigate={onNavigate} />
+    </>
   );
 }
 

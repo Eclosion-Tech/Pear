@@ -88,9 +88,10 @@ type ResultRow = {
 interface QuickSwitcherProps {
   open: boolean;
   onClose: () => void;
+  onNavigate: () => void;
 }
 
-export function QuickSwitcher({ open, onClose }: QuickSwitcherProps) {
+export function QuickSwitcher({ open, onClose, onNavigate }: QuickSwitcherProps) {
   const router = useRouter();
   const { pages: allPages } = usePages();
   const pages = useMemo(() => filterNavVisiblePages(allPages), [allPages]);
@@ -249,6 +250,7 @@ export function QuickSwitcher({ open, onClose }: QuickSwitcherProps) {
   }, [selectedIdx]);
 
   function navigate(pageId: string) {
+    onNavigate();
     router.push(`/workspace/${pageId}`);
     onClose();
   }
@@ -275,7 +277,7 @@ export function QuickSwitcher({ open, onClose }: QuickSwitcherProps) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-2 pt-[5dvh] md:px-0 md:pt-[18vh]">
       <div
         className="absolute inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-[2px]"
         onClick={onClose}
@@ -309,7 +311,7 @@ export function QuickSwitcher({ open, onClose }: QuickSwitcherProps) {
                 ? "Search pages by title or meaning…"
                 : "Jump to page…"
             }
-            className="flex-1 bg-transparent outline-none text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-500"
+            className="min-w-0 flex-1 bg-transparent outline-none text-base md:text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-500"
           />
 
           {query ? (
@@ -327,7 +329,7 @@ export function QuickSwitcher({ open, onClose }: QuickSwitcherProps) {
           )}
         </div>
 
-        <div ref={listRef} className="max-h-80 overflow-y-auto py-1">
+        <div ref={listRef} className="max-h-[min(20rem,50dvh)] overflow-y-auto py-1">
           {results.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-neutral-400 dark:text-neutral-500">
               {semanticBusy ? "Searching…" : "No pages found"}

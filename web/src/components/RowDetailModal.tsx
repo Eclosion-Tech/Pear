@@ -71,14 +71,14 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className={`relative bg-white dark:bg-neutral-900 rounded-xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden border border-neutral-200 dark:border-neutral-700 transition-all ${
+        className={`relative bg-white dark:bg-neutral-900 h-dvh md:h-auto md:rounded-xl shadow-2xl md:max-h-[85vh] flex flex-col overflow-hidden border border-neutral-200 dark:border-neutral-700 transition-all ${
           historyOpen ? "w-full max-w-4xl" : "w-full max-w-3xl"
         }`}
       >
         {/* Title bar */}
-        <div className="flex items-center gap-3 px-6 pt-5 pb-3 border-b border-neutral-200 dark:border-neutral-800">
+        <div className="flex items-center flex-wrap gap-1 px-3 pt-2 pb-2 md:flex-nowrap md:gap-3 md:px-6 md:pt-5 md:pb-3 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-11 max-md:[&>button]:grid max-md:[&>button]:place-items-center border-b border-neutral-200 dark:border-neutral-800">
           <input
-            className="flex-1 bg-transparent text-xl font-semibold text-neutral-900 dark:text-white outline-none placeholder:text-neutral-400 dark:placeholder:text-neutral-600"
+            className="w-full min-w-0 md:flex-1 bg-transparent text-xl font-semibold text-neutral-900 dark:text-white outline-none placeholder:text-neutral-400 dark:placeholder:text-neutral-600"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
             onFocus={() => { titleFocusedRef.current = true; }}
@@ -139,7 +139,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
         </div>
 
         <div className="flex-1 flex flex-row min-h-0 overflow-hidden">
-          <div className="flex-1 overflow-y-auto">
+          <div className={`min-w-0 flex-1 overflow-y-auto md:block ${historyOpen ? "hidden" : ""}`}>
             {/* Properties panel */}
             {properties.length > 0 && (
               <div className="px-6 pt-3 pb-2 border-b border-neutral-100 dark:border-neutral-800">
@@ -148,7 +148,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
             )}
 
             {/* Editor */}
-            <div className="px-6 py-4">
+            <div className="px-4 md:px-6 py-4">
               <PageEditorSurface
                 page={page}
                 layout={layout}
@@ -163,7 +163,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
             </div>
           </div>
           {historyOpen && (
-            <div className="w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-700">
+            <div className="w-full md:w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-700">
               <PageHistoryPanel
                 pageId={page.id}
                 onClose={() => setHistoryOpen(false)}

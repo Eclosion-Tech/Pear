@@ -11,11 +11,11 @@ export function Breadcrumb({ ancestors, currentTitle }: BreadcrumbProps) {
   const router = useRouter();
 
   return (
-    <nav className="flex items-center gap-1.5 text-sm text-neutral-500 dark:text-neutral-400 mb-1 min-w-0">
+    <nav className="flex items-center gap-1.5 overflow-x-auto text-sm text-neutral-500 dark:text-neutral-400 mb-1 min-w-0">
       <button
         type="button"
         onClick={() => router.push("/workspace")}
-        className="hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors truncate"
+        className="shrink-0 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors truncate"
       >
         Workspace
       </button>
@@ -25,14 +25,14 @@ export function Breadcrumb({ ancestors, currentTitle }: BreadcrumbProps) {
           <button
             type="button"
             onClick={() => router.push(`/workspace/${id}`)}
-            className="hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors truncate max-w-[140px]"
+            className="shrink-0 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors truncate max-w-[140px]"
             title={title}
           >
             {title}
           </button>
         </span>
       ))}
-      <span className="flex items-center gap-1.5 min-w-0">
+      <span className="flex max-w-full shrink-0 items-center gap-1.5 min-w-0">
         <span aria-hidden className="text-neutral-300 dark:text-neutral-600 shrink-0">/</span>
         <span className="text-neutral-700 dark:text-neutral-200 font-medium truncate" title={currentTitle}>
           {currentTitle || "Untitled"}

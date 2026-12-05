@@ -92,44 +92,47 @@ export function DocPage({ page }: DocPageProps) {
       <div
         ref={scrollPane}
         data-pear-page-scroll={String(page.id)}
-        className={`flex flex-col overflow-y-auto transition-all ${historyOpen ? "flex-1 min-w-0" : "flex-1"}`}
+        className={`min-w-0 flex-1 flex-col overflow-y-auto lg:flex ${historyOpen ? "hidden" : "flex"}`}
       >
-      <div className="max-w-3xl mx-auto w-full px-8 pt-16 pb-24 flex-1">
+      <div className="max-w-3xl mx-auto w-full px-4 pt-4 md:px-8 md:pt-16 pb-24 flex-1">
         <Breadcrumb ancestors={ancestors} currentTitle={title} />
-        <div className="flex items-center gap-3 mb-6">
-          <button
-            ref={iconButtonRef}
-            type="button"
-            onClick={() => setEmojiPickerOpen((o) => !o)}
-            className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-            title="Change icon"
-          >
-            {page.icon ?? "📄"}
-          </button>
-          {emojiPickerOpen && (
-            <EmojiPicker
-              anchorRef={iconButtonRef}
-              currentIcon={page.icon != null ? page.icon : undefined}
-              onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
-              onClose={() => setEmojiPickerOpen(false)}
+        <div className="flex flex-wrap items-center gap-1 mb-4 md:flex-nowrap md:gap-3 md:mb-6">
+          <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:flex-1 md:gap-3">
+            <button
+              ref={iconButtonRef}
+              type="button"
+              onClick={() => setEmojiPickerOpen((o) => !o)}
+              className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              title="Change icon"
+            >
+              {page.icon ?? "📄"}
+            </button>
+            {emojiPickerOpen && (
+              <EmojiPicker
+                anchorRef={iconButtonRef}
+                currentIcon={page.icon != null ? page.icon : undefined}
+                onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
+                onClose={() => setEmojiPickerOpen(false)}
+              />
+            )}
+            <input
+              className="min-w-0 flex-1 text-2xl md:text-4xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
+              aria-label="Page title"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              onFocus={() => { titleFocusedRef.current = true; }}
+              onBlur={() => {
+                titleFocusedRef.current = false;
+                setTitle(page.title);
+              }}
+              placeholder="Untitled"
             />
-          )}
-          <input
-            className="min-w-0 flex-1 text-4xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
-            value={title}
-            onChange={(e) => handleTitleChange(e.target.value)}
-            onFocus={() => { titleFocusedRef.current = true; }}
-            onBlur={() => {
-              titleFocusedRef.current = false;
-              setTitle(page.title);
-            }}
-            placeholder="Untitled"
-          />
+          </div>
           <button
             onClick={() => aiPanel.togglePanelForPage(page.id)}
             title="AI jobs"
             aria-label="AI jobs"
-            className={`shrink-0 p-1.5 rounded transition-colors ${
+            className={`shrink-0 max-md:min-h-11 max-md:min-w-11 max-md:grid max-md:place-items-center p-1.5 rounded transition-colors ${
               aiPanel.isOpen && aiPanel.activePageId === page.id
                 ? "text-neutral-900 dark:text-white bg-neutral-200 dark:bg-neutral-700"
                 : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -143,7 +146,7 @@ export function DocPage({ page }: DocPageProps) {
             onClick={() => setHistoryOpen((o) => !o)}
             title="Page history"
             aria-label="Page history"
-            className={`shrink-0 p-1.5 rounded transition-colors ${
+            className={`shrink-0 max-md:min-h-11 max-md:min-w-11 max-md:grid max-md:place-items-center p-1.5 rounded transition-colors ${
               historyOpen
                 ? "text-neutral-900 dark:text-white bg-neutral-200 dark:bg-neutral-700"
                 : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -205,7 +208,7 @@ export function DocPage({ page }: DocPageProps) {
       </div>
       </div>
       {historyOpen && (
-        <div className="w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-800">
+        <div className="w-full lg:w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-800">
           <PageHistoryPanel
             pageId={page.id}
             onClose={() => setHistoryOpen(false)}

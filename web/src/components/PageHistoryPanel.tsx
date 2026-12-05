@@ -68,8 +68,9 @@ export function PageHistoryPanel({ pageId, onClose, onRestore }: PageHistoryPane
             Save version
           </button>
           <button
+            aria-label="Close history"
             onClick={onClose}
-            className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 text-lg leading-none"
+            className="max-md:min-h-11 max-md:min-w-11 text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 text-lg leading-none"
           >
             ×
           </button>

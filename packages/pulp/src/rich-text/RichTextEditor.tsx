@@ -425,7 +425,7 @@ export function RichTextEditor({
       },
       attributes: {
         class:
-          "outline-none min-h-[1.5em] " +
+          "outline-none min-h-[1.5em] whitespace-pre-wrap [overflow-wrap:anywhere] " +
           (placeholder ? `[&:empty]:before:content-[attr(data-placeholder)] ` : ""),
         "data-placeholder": placeholder ?? "",
       },

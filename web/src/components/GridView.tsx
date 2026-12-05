@@ -1174,7 +1174,7 @@ export function GridView({ page }: GridViewProps) {
       {/* Sticky toolbar: stays pinned while table content scrolls */}
       <div className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
       {/* Grid toolbar */}
-      <div className="flex items-center gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
+      <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
         <button
           onClick={() => setFilterBarOpen((prev) => !prev)}
           className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded transition-colors ${
@@ -1213,7 +1213,7 @@ export function GridView({ page }: GridViewProps) {
         </button>
 
         {/* View mode toggle — right-aligned */}
-        <div className="ml-auto flex items-center gap-0.5 bg-neutral-100 dark:bg-neutral-800 rounded p-0.5">
+        <div className="ml-auto flex items-center gap-0.5 max-md:[&>button]:min-h-9 max-md:[&>button]:min-w-9 max-md:[&>button]:grid max-md:[&>button]:place-items-center bg-neutral-100 dark:bg-neutral-800 rounded p-0.5">
           <button
             onClick={() => setViewMode("grid")}
             title="Grid view"
@@ -1251,7 +1251,7 @@ export function GridView({ page }: GridViewProps) {
 
       {/* Bulk selection bar */}
       {selectedRowIds.size > 0 && (
-        <div className="flex items-center gap-3 px-3 py-1.5 border-b border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40">
+        <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40">
           <span className="text-xs font-medium text-blue-700 dark:text-blue-300">
             {selectedRowIds.size} row{selectedRowIds.size !== 1 ? "s" : ""} selected
           </span>
@@ -2547,7 +2547,7 @@ function ListView({
             </div>
             <button
               onClick={(e) => { e.stopPropagation(); onOpenRow(row); }}
-              className="opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
+              className="md:opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
               title="Open"
             >
               ↗
@@ -2730,7 +2730,7 @@ function GridRow({
           )}
           <button
             onClick={() => onOpenRow(row)}
-            className="opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
+            className="md:opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
             title="Open"
           >
             ↗
@@ -2824,7 +2824,7 @@ function SortRuleRow({
     "bg-neutral-100 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 px-2 py-1 rounded text-xs border-0 outline-none cursor-pointer hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors";
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="text-neutral-400 dark:text-neutral-500 w-10 text-right shrink-0 font-medium">
         {isFirst ? "Sort by" : "Then by"}
       </span>
@@ -2897,7 +2897,7 @@ function FilterRuleRow({
     "bg-neutral-100 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 px-2 py-1 rounded text-xs border-0 outline-none cursor-pointer hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors";
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="text-neutral-400 dark:text-neutral-500 w-10 text-right shrink-0 font-medium">
         {isFirst ? "Where" : "And"}
       </span>

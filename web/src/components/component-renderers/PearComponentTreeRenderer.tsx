@@ -447,7 +447,7 @@ function ComponentTreeRendererContent({
           <SurfaceUndoProvider coordinator={undoCoordinator}>
             <PageComposition layout={layout} onLayoutChange={onLayoutChange}
               pageLabel={pages.find(page => page.id === surfaceId)?.title || "Untitled"}>
-              <div ref={editorContainerRef} className="relative">
+              <div ref={editorContainerRef} className="relative max-md:mr-3">
                 <BlockEditor />
                 {onOpenThread && (
                   <BlockThreadGutter

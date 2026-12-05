@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useTable } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
 import { componentTextQueries, pageNodesQuery } from "@/src/lib/pageContentQueries";
 import { useScopedTable } from "@/src/hooks/useScopedTable";
@@ -62,7 +61,14 @@ export function useComponentTree(
     (row) => row.surfaceId === surfaceId,
     { ...nodeCallbacks, fallbackToFullTable: false },
   );
-  const [defRows, defsReady] = useTable(tables.component_type_definition);
+  // Use the same acknowledgement-aware snapshot as the page rows. The SDK
+  // can retain its pre-ack snapshot when the registry has no later mutations.
+  const { rows: defRows, ready: defsReady } = useScopedTable<ComponentTypeDefinition>(
+    tables.component_type_definition,
+    "SELECT * FROM component_type_definition",
+    () => true,
+    { fallbackToFullTable: false },
+  );
   const liveIds = useMemo(() => new Set(nodes
     .filter(node => node.surfaceId === surfaceId && node.deletedAt == null)
     .map(node => node.id)), [nodes, surfaceId]);
