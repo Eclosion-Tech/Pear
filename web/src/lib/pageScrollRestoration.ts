@@ -1,43 +1,102 @@
 const historyKey = "pearPageScroll";
+const settleDelayMs = 250;
+const slotPrefix = "pear:scroll:";
+const inputEvents = ["wheel", "touchstart", "pointerdown", "keydown"];
 
-type Position = { page: string; href: string; top: number; left: number };
+type Offset = { top: number; left: number };
+type Position = Offset & { page: string; href: string; entry?: string };
+
+function validOffset(value: Offset | null | undefined): value is Offset {
+  return !!value && Number.isFinite(value.top) && value.top >= 0 &&
+    Number.isFinite(value.left) && value.left >= 0;
+}
 
 function savedPosition(page: string, href: string): Position | null {
-  const value = window.history.state?.[historyKey];
-  return value?.page === page && value.href === href &&
-    Number.isFinite(value.top) && value.top >= 0 &&
-    Number.isFinite(value.left) && value.left >= 0 ? value : null;
+  const saved = window.history.state?.[historyKey] as Position | undefined;
+  if (saved?.page !== page || saved.href !== href || !validOffset(saved)) return null;
+  if (saved.entry !== undefined && (typeof saved.entry !== "string" || !saved.entry.startsWith(slotPrefix))) {
+    return { page, href, top: saved.top, left: saved.left };
+  }
+  if (saved.entry) {
+    try {
+      const stored = window.sessionStorage.getItem(saved.entry);
+      const offset = stored && JSON.parse(stored);
+      if (validOffset(offset)) return { ...saved, top: offset.top, left: offset.left };
+    } catch {
+      // The offset on the history entry also supports older or storage-restricted tabs.
+    }
+  }
+  return saved;
+}
+
+function saveToHistory(position: Position) {
+  try {
+    window.history.replaceState({ ...window.history.state, [historyKey]: position }, "");
+  } catch (error) {
+    // A browser can throttle or disable history writes. Scrolling should still work.
+    if (!(error instanceof DOMException && error.name === "SecurityError")) throw error;
+  }
 }
 
 /** Next restores the window, while Pear documents scroll in their own pane. */
 export function trackPageScroll(element: HTMLElement, page: string) {
   const href = window.location.href;
-  let target = savedPosition(page, href);
-  let frame: number | undefined;
-  let disposed = false;
-  const active = () => !disposed && window.location.href === href;
-  const save = () => {
-    if (!active() || target) return;
-    window.history.replaceState({
-      ...window.history.state,
-      [historyKey]: { page, href, top: element.scrollTop, left: element.scrollLeft },
-    }, "");
-  };
+  let saved = savedPosition(page, href);
+  let target = saved;
+  let pending: Offset | null = null;
+  let timer: number | undefined;
+
+  function flush() {
+    window.clearTimeout(timer);
+    if (!pending || !saved?.entry) return;
+    try {
+      window.sessionStorage.setItem(saved.entry, JSON.stringify(pending));
+    } catch {
+      // If tab storage is disabled, checkpoint only while this entry is current.
+      if (window.location.href === href && window.history.state?.[historyKey]?.entry === saved.entry) {
+        saveToHistory({ ...saved, ...pending });
+      }
+    }
+    saved = { ...saved, ...pending };
+    pending = null;
+  }
+
+  function capture() {
+    if (target || window.location.href !== href) return;
+    const top = element.scrollTop;
+    const left = element.scrollLeft;
+    const previous = pending ?? saved;
+    if (top === (previous?.top ?? 0) && left === (previous?.left ?? 0)) return;
+    if (!saved?.entry) {
+      // Give each visit its own slot, even when two entries have the same URL.
+      const entry = `${slotPrefix}${Date.now()}:${Math.random()}`;
+      saved = { page, href, entry, top, left };
+      saveToHistory(saved);
+      return;
+    }
+    pending = { top, left };
+  }
+
   const onScroll = () => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => { frame = undefined; save(); });
+    capture();
+    if (pending) {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(flush, settleDelayMs);
+    }
   };
+  const checkpoint = () => { capture(); flush(); };
   const restore = () => {
-    if (!active() || !target) return;
+    if (window.location.href !== href || !target) return;
     element.scrollTop = target.top;
     element.scrollLeft = target.left;
-    // Subscriptions and query views can make the page taller after mount.
-    // Do not overwrite the requested position with an early clamped value.
+    // Wait for subscriptions if an early layout clamps the requested position.
     if (Math.abs(element.scrollTop - target.top) < 1 && Math.abs(element.scrollLeft - target.left) < 1) target = null;
   };
   const onPopState = () => {
-    if (!active()) return;
-    target = savedPosition(page, href);
+    flush();
+    if (window.location.href !== href) return;
+    saved = savedPosition(page, href);
+    target = saved;
     restore();
   };
   const onInput = () => { target = null; };
@@ -52,19 +111,19 @@ export function trackPageScroll(element: HTMLElement, page: string) {
     element.scrollLeft = 0;
   }
   element.addEventListener("scroll", onScroll, { passive: true });
-  // Capture the exact departure position even if a scroll's animation frame
-  // has not run yet when a link/button is activated.
-  element.addEventListener("click", save, true);
-  for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) element.addEventListener(event, onInput, { passive: true });
+  // Sidebar clicks can leave the document before the next scroll event fires.
+  document.addEventListener("click", checkpoint, true);
+  window.addEventListener("pagehide", checkpoint);
+  for (const event of inputEvents) element.addEventListener(event, onInput, { passive: true });
   window.addEventListener("popstate", onPopState);
   return () => {
-    disposed = true;
-    if (frame !== undefined) cancelAnimationFrame(frame);
+    flush();
     mutations.disconnect();
     resize?.disconnect();
     element.removeEventListener("scroll", onScroll);
-    element.removeEventListener("click", save, true);
-    for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) element.removeEventListener(event, onInput);
+    document.removeEventListener("click", checkpoint, true);
+    window.removeEventListener("pagehide", checkpoint);
+    for (const event of inputEvents) element.removeEventListener(event, onInput);
     window.removeEventListener("popstate", onPopState);
   };
 }

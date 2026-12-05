@@ -52,11 +52,12 @@ it("saves the exact click position before the throttled scroll callback", () => 
   expect(window.history.state.pearPageScroll.top).toBe(375);
 });
 
-it("never writes an old page's pending scroll into the new route", async () => {
+it("never writes an old page's pending scroll into the new route", () => {
   cleanup = trackPageScroll(pane, "acme:7");
   pane.scrollTop = 300; pane.dispatchEvent(new Event("scroll"));
+  pane.scrollTop = 430; pane.dispatchEvent(new Event("scroll"));
   window.history.pushState({ nextPage: true }, "", "/workspace/acme/11");
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  cleanup();
   expect(window.history.state).toEqual({ nextPage: true });
 });
 
@@ -76,4 +77,73 @@ it("ignores mismatched or malformed saved positions and yields to user scrolling
   pane.dispatchEvent(new Event("wheel"));
   await scroll(50);
   expect(window.history.state.pearPageScroll.top).toBe(50);
+});
+
+it("uses one history write for repeated scrolling and keeps the exact position for reload", () => {
+  vi.useFakeTimers();
+  try {
+    cleanup = trackPageScroll(pane, "acme:7");
+    const writes = vi.spyOn(window.history, "replaceState");
+    for (let i = 1; i <= 120; i++) {
+      pane.scrollTop = i * 5;
+      pane.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(16);
+    }
+    expect(writes).toHaveBeenCalledTimes(1);
+    const entry = window.history.state.pearPageScroll.entry;
+    expect(sessionStorage.getItem(entry)).toBeNull();
+    vi.advanceTimersByTime(300);
+    expect(JSON.parse(sessionStorage.getItem(entry)!)).toEqual({ top: 600, left: 0 });
+    pane.scrollTop = 680;
+    window.dispatchEvent(new Event("pagehide"));
+    expect(writes).toHaveBeenCalledTimes(1);
+    cleanup();
+    pane.scrollTop = 0;
+    cleanup = trackPageScroll(pane, "acme:7");
+    expect(pane.scrollTop).toBe(680);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps two visits to the same URL independent, even when Back interrupts scrolling", async () => {
+  cleanup = trackPageScroll(pane, "acme:7");
+  await scroll(100);
+  await scroll(150);
+  const first = window.history.state;
+  window.history.pushState({ __NA: true }, "", window.location.href);
+  cleanup();
+  cleanup = trackPageScroll(pane, "acme:7");
+  await scroll(250);
+  await scroll(300);
+  const second = window.history.state;
+  expect(second.pearPageScroll.entry).not.toBe(first.pearPageScroll.entry);
+  await new Promise<void>(resolve => {
+    window.addEventListener("popstate", () => resolve(), { once: true });
+    window.history.back();
+  });
+  expect(pane.scrollTop).toBe(150);
+  await new Promise<void>(resolve => {
+    window.addEventListener("popstate", () => resolve(), { once: true });
+    window.history.forward();
+  });
+  expect(pane.scrollTop).toBe(300);
+});
+
+it("checkpoints history on departure when session storage is unavailable", async () => {
+  vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+    throw new DOMException("Storage disabled", "SecurityError");
+  });
+  cleanup = trackPageScroll(pane, "acme:7");
+  const writes = vi.spyOn(window.history, "replaceState");
+  await scroll(100);
+  await scroll(200);
+  await scroll(250);
+  expect(writes).toHaveBeenCalledTimes(1);
+  document.dispatchEvent(new Event("click"));
+  expect(writes).toHaveBeenCalledTimes(2);
+  cleanup();
+  pane.scrollTop = 0;
+  cleanup = trackPageScroll(pane, "acme:7");
+  expect(pane.scrollTop).toBe(250);
 });
