@@ -16,8 +16,10 @@ import {
   validateComponentProps,
   type BlockInsertEvent,
   type BlockTree,
+  type PulpMutations,
   type CompositionLayout,
 } from "@eclosion-tech/pulp";
+import { useBulkBlockMutations } from "@/src/hooks/useBulkBlockMutations";
 import type { ComponentNode, Conversation } from "@/src/module_bindings/types";
 import { BlockThreadGutter } from "@/src/components/BlockThreadGutter";
 import {
@@ -232,7 +234,8 @@ function ComponentTreeRendererContent({
     });
   }, [tree, focusCoordinator]);
 
-  const rawMutations = useMemo(
+  const { bulkMutations, editError } = useBulkBlockMutations(surfaceId);
+  const rawMutations = useMemo<PulpMutations>(
     () => ({
       insertBlock: ({
         parentId,
@@ -259,6 +262,7 @@ function ComponentTreeRendererContent({
           afterSiblingId,
         });
       },
+      ...bulkMutations,
       deleteBlock: ({ componentId }: { componentId: bigint }) =>
         deleteComponent({ componentId }),
       restoreBlock: ({ componentId }: { componentId: bigint }) =>
@@ -289,6 +293,7 @@ function ComponentTreeRendererContent({
       }) => saveComponentYjsState({ componentId, data }),
     }),
     [
+      bulkMutations,
       insertComponent,
       deleteComponent,
       restoreComponent,
@@ -448,6 +453,7 @@ function ComponentTreeRendererContent({
             <PageComposition layout={layout} onLayoutChange={onLayoutChange}
               pageLabel={pages.find(page => page.id === surfaceId)?.title || "Untitled"}>
               <div ref={editorContainerRef} className="relative max-md:mr-3">
+                {editError && <p role="alert" className="mb-2 text-sm text-red-600">{editError}</p>}
                 <BlockEditor />
                 {onOpenThread && (
                   <BlockThreadGutter

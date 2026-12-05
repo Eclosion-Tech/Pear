@@ -11,6 +11,7 @@ import {
   useCreateView,
   useSetPropertyValue,
   useDeletePage,
+  useDeleteSelectedPages,
   useUpdatePageTitle,
 } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -774,9 +775,21 @@ export function GridView({ page }: GridViewProps) {
     setLastSelectedRowIdx(null);
   }
 
-  function bulkDeleteRows() {
-    for (const id of selectedRowIds) deletePage({ pageId: id });
-    clearRowSelection();
+  const deleteSelectedPages = useDeleteSelectedPages();
+  const [deletingRows, setDeletingRows] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  async function bulkDeleteRows() {
+    if (deletingRows || !selectedRowIds.size) return;
+    setDeletingRows(true);
+    setDeleteError("");
+    try {
+      await deleteSelectedPages({ pageIds: [...selectedRowIds], includeDescendants: false });
+      clearRowSelection();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDeletingRows(false);
+    }
   }
 
   // ── Cell selection & keyboard navigation ────────────────────────────────────
@@ -1249,6 +1262,7 @@ export function GridView({ page }: GridViewProps) {
         </div>
       </div>
 
+      {deleteError && <p role="alert" className="px-3 text-sm text-red-600">{deleteError}</p>}
       {/* Bulk selection bar */}
       {selectedRowIds.size > 0 && (
         <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40">
@@ -1256,12 +1270,14 @@ export function GridView({ page }: GridViewProps) {
             {selectedRowIds.size} row{selectedRowIds.size !== 1 ? "s" : ""} selected
           </span>
           <button
+            disabled={deletingRows}
             onClick={bulkDeleteRows}
             className="text-xs px-2 py-0.5 rounded text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors"
           >
-            Delete
+            {deletingRows ? "Deleting…" : "Delete"}
           </button>
           <button
+            disabled={deletingRows}
             onClick={clearRowSelection}
             className="text-xs px-2 py-0.5 rounded text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors ml-auto"
           >

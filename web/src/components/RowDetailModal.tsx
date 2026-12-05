@@ -1,7 +1,8 @@
 "use client";
 
+import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
 import { PageEditorSurface } from "./PageEditorSurface";
 import { useUpdatePageTitle, useDeletePage } from "@/src/hooks/usePages";
@@ -27,6 +28,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
   const { idbNamespace } = useWorkspace();
   const [layout, onLayoutChange] = usePageCompositionLayout(idbNamespace, page.id);
   const router = useRouter();
+  const { slug } = useParams<{ slug?: string }>() ?? {};
   const content = useLegacyPageContent(page);
   const updateTitle = useUpdatePageTitle();
   const deletePage = useDeletePage();
@@ -91,7 +93,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
           <button
             onClick={() => {
               onClose();
-              router.push(`/workspace/${page.id}`);
+              router.push(blockReferenceHref({ surfaceId: page.id }, slug));
             }}
             title="Open in full page"
             className="shrink-0 text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors"

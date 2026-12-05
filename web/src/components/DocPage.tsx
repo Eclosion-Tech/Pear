@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useTable } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
-import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree, useChildPages } from "@/src/hooks/usePages";
+import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
 import { EmojiPicker } from "./EmojiPicker";
 import { PageEditorSurface } from "./PageEditorSurface";
-import { PageTemplatePicker } from "./PageTemplatePicker";
 import { PageMoreMenu } from "./PageMoreMenu";
 import { PageAccessMenu } from "./PageAccessMenu";
 import { PageHistoryPanel } from "./PageHistoryPanel";
@@ -18,7 +17,7 @@ import { Breadcrumb } from "./Breadcrumb";
 import { useDatabaseSchema, usePropertyDefinitions } from "@/src/hooks/useDatabase";
 import { clearIdbCache, clearIdbCacheForPage } from "@/src/lib/spacetime";
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
-import { usePageAncestors } from "@/src/hooks/usePages";
+import { pageAncestors } from "@/src/hooks/usePages";
 import { useWorkspaceAiPanel } from "@/src/components/WorkspaceShell";
 import { usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
 
@@ -50,11 +49,7 @@ export function DocPage({ page }: DocPageProps) {
     : undefined;
   const parentIsDatabase = parentPage?.pageType?.tag === "Database";
 
-  const { schema } = useDatabaseSchema(parentPage?.id ?? BigInt(0));
-  const properties = usePropertyDefinitions(schema?.id ?? BigInt(0));
-
-  const { children } = useChildPages(page.id);
-  const ancestors = usePageAncestors(page.id);
+  const ancestors = useMemo(() => pageAncestors(allPages, page.id), [allPages, page.id]);
   const [title, setTitle] = useState(page.title);
   const [historyOpen, setHistoryOpen] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -186,12 +181,7 @@ export function DocPage({ page }: DocPageProps) {
             ]}
           />
         </div>
-        <PageTemplatePicker key={String(page.id)} pageId={page.id} duplicate />
-        {parentIsDatabase && properties.length > 0 && (
-          <div className="mb-6 pb-4 border-b border-neutral-100 dark:border-neutral-800">
-            <PagePropertiesPanel pageId={page.id} properties={properties} />
-          </div>
-        )}
+        {parentIsDatabase && parentPage && <RowProperties pageId={page.id} databaseId={parentPage.id} />}
         {/*
           BlockNote pages lazy-migrate to ComponentTree on first open
           (`PageEditorSurface`). Batch sweep: `pnpm --filter web migrate-blocknote`.
@@ -215,6 +205,17 @@ export function DocPage({ page }: DocPageProps) {
           />
         </div>
       )}
+    </div>
+  );
+}
+
+function RowProperties({ pageId, databaseId }: { pageId: bigint; databaseId: bigint }) {
+  const { schema } = useDatabaseSchema(databaseId);
+  const properties = usePropertyDefinitions(schema?.id ?? 0n);
+  if (!properties.length) return null;
+  return (
+    <div className="mb-6 pb-4 border-b border-neutral-100 dark:border-neutral-800">
+      <PagePropertiesPanel pageId={pageId} properties={properties} />
     </div>
   );
 }

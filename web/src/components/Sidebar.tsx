@@ -1,12 +1,14 @@
 "use client";
 
+import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useParams, useRouter, usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   usePages,
   useCreatePage,
   useDeletePageSubtree,
+  useDeleteSelectedPages,
   useMovePage,
   useDeletedPages,
   useConnection,
@@ -285,6 +287,7 @@ function SidebarItem({
 
 export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
   const router = useRouter();
+  const { slug } = useParams<{ slug?: string }>() ?? {};
   const pathname = usePathname();
   const activeId = pathname?.split("/").pop() ?? undefined;
 
@@ -292,6 +295,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   const navPages = useMemo(() => filterNavVisiblePages(pages), [pages]);
   const { pages: deletedPages } = useDeletedPages();
   const createPage = useCreatePage();
+  const deleteSelectedPages = useDeleteSelectedPages();
   const deletePageSubtree = useDeletePageSubtree();
   const movePage = useMovePage();
   const { isActive } = useConnection();
@@ -358,6 +362,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   // visible tree order. Anchor is the last non-shift click.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState("");
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -435,9 +440,9 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     const newPage = pages.find((p) => !pendingNav.has(p.id));
     if (newPage) {
       setPendingNav(null);
-      router.push(`/workspace/${newPage.id}`);
+      router.push(blockReferenceHref({ surfaceId: newPage.id }, slug));
     }
-  }, [pages, pendingNav, router]);
+  }, [pages, pendingNav, router, slug]);
 
   function toggleExpand(id: string) {
     setExpandedIds((prev) => {
@@ -510,7 +515,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     }
     setSelectionAnchor(id);
     onNavigate();
-    router.push(`/workspace/${page.id}`);
+    router.push(blockReferenceHref({ surfaceId: page.id }, slug));
   }
 
   async function handleBulkDelete() {
@@ -528,11 +533,12 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       return true;
     });
     setIsBulkDeleting(true);
+    setBulkError("");
     try {
-      for (const p of topLevel) {
-        await deletePageSubtree({ pageId: p.id });
-      }
+      await deleteSelectedPages({ pageIds: topLevel.map(p => p.id), includeDescendants: true });
       clearSelection();
+    } catch (error) {
+      setBulkError(error instanceof Error ? error.message : String(error));
     } finally {
       setIsBulkDeleting(false);
     }
@@ -666,6 +672,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       }}
       className={`min-h-0 w-full flex-1 flex-col bg-neutral-50 dark:bg-neutral-950 md:flex md:w-56 md:flex-none md:border-r md:border-neutral-200 dark:md:border-neutral-800 ${mobileOpen ? "flex" : "hidden"}`}
     >
+      {bulkError && <p role="alert" className="px-3 text-sm text-red-600">{bulkError}</p>}
       {/* Header */}
       <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
         <div className="flex items-center gap-2">

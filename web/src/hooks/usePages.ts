@@ -50,20 +50,22 @@ const NO_ANCESTORS: Array<{ id: bigint; title: string }> = [];
 /** Ancestors of a page from root to immediate parent (for breadcrumbs). */
 export function usePageAncestors(pageId: bigint) {
   const { pages } = usePages();
-  return useMemo(() => {
-    const byId = new Map(pages.map((p) => [p.id, p]));
-    const page = byId.get(pageId);
-    if (!page) return NO_ANCESTORS;
-    const ancestors: Array<{ id: bigint; title: string }> = [];
-    let parentId = page.parentId;
-    while (parentId != null) {
-      const parent = byId.get(parentId);
-      if (!parent) break;
-      ancestors.unshift({ id: parent.id, title: parent.title || "Untitled" });
-      parentId = parent.parentId;
-    }
-    return ancestors;
-  }, [pages, pageId]);
+  return useMemo(() => pageAncestors(pages, pageId), [pages, pageId]);
+}
+
+export function pageAncestors(pages: readonly PageRow[], pageId: bigint) {
+  const byId = new Map(pages.filter(p => p.deletedAt == null).map((p) => [p.id, p]));
+  const page = byId.get(pageId);
+  if (!page) return NO_ANCESTORS;
+  const ancestors: Array<{ id: bigint; title: string }> = [];
+  let parentId = page.parentId;
+  while (parentId != null) {
+    const parent = byId.get(parentId);
+    if (!parent) break;
+    ancestors.unshift({ id: parent.id, title: parent.title || "Untitled" });
+    parentId = parent.parentId;
+  }
+  return ancestors;
 }
 
 export function useMovePage() {
@@ -151,6 +153,10 @@ export function useSetPageEmbedding() {
 
 export function useUpdatePageContent() {
   return useReducer(reducers.updatePageContent);
+}
+
+export function useDeleteSelectedPages() {
+  return useReducer(reducers.deleteSelectedPages);
 }
 
 /** Soft-delete a page AND its descendants — page-level delete affordances

@@ -1,7 +1,8 @@
 "use client";
 
+import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { usePages, filterNavVisiblePages } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
 import { cosineSimilarity, getPageEmbeddingVector } from "@/src/lib/semanticSearch";
@@ -93,6 +94,7 @@ interface QuickSwitcherProps {
 
 export function QuickSwitcher({ open, onClose, onNavigate }: QuickSwitcherProps) {
   const router = useRouter();
+  const { slug } = useParams<{ slug?: string }>() ?? {};
   const { pages: allPages } = usePages();
   const pages = useMemo(() => filterNavVisiblePages(allPages), [allPages]);
   const [query, setQuery] = useState("");
@@ -251,7 +253,7 @@ export function QuickSwitcher({ open, onClose, onNavigate }: QuickSwitcherProps)
 
   function navigate(pageId: string) {
     onNavigate();
-    router.push(`/workspace/${pageId}`);
+    router.push(blockReferenceHref({ surfaceId: BigInt(pageId) }, slug));
     onClose();
   }
 

@@ -29,7 +29,7 @@
 pub(crate) mod property_reference;
 use std::time::Duration;
 
-use spacetimedb::{reducer, table, Identity, ReducerContext, SpacetimeType, Table, Timestamp};
+use spacetimedb::{procedure, ProcedureContext, reducer, table, Identity, ReducerContext, SpacetimeType, Table, Timestamp};
 
 use crate::access_control::helpers::require_page_write;
 use crate::auth::user;
@@ -1130,10 +1130,10 @@ fn live_siblings_sorted(
     let mut sibs: Vec<ComponentNode> = ctx
         .db
         .component_node()
-        .iter()
+        .surface_id()
+        .filter(surface_id)
         .filter(|n| {
-            n.surface_id == surface_id
-                && n.parent_id == Some(parent_id)
+            n.parent_id == Some(parent_id)
                 && n.deleted_at.is_none()
                 && exclude_id.map_or(true, |ex| n.id != ex)
         })
@@ -1852,21 +1852,10 @@ fn write_page_doc(
         ));
     }
 
-    // Validate the whole batch before touching any row, so rejections carry
-    // a clean per-block error (the transaction would roll back either way).
-    for (i, block) in blocks.iter().enumerate() {
-        let type_def = require_type_def(ctx, &block.component_type)?;
-        if block.component_type == "PropertyReference" { property_reference::validate(&block.props_json)?; }
-        if block.yjs_state.is_some() && !type_def.has_yjs_state {
-            return Err(format!(
-                "Block {i}: component type {:?} does not support Yjs state",
-                block.component_type
-            ));
-        }
-    }
+    validate_doc_blocks(ctx, &blocks)?;
 
     let existing = live_siblings_sorted(ctx, page_id, root.id, None);
-    let mut next_order = if replace {
+    let next_order = if replace {
         for child in existing {
             ctx.db.component_node().id().update(ComponentNode {
                 deleted_at: Some(ctx.timestamp),
@@ -1880,17 +1869,47 @@ fn write_page_doc(
         existing.last().map_or(1000, |n| n.order.saturating_add(1000))
     };
 
+    insert_doc_blocks(ctx, page_id, root.id, next_order, blocks)?;
+    touch_page(ctx, page);
+    Ok(())
+}
+
+fn validate_doc_blocks(ctx: &ReducerContext, blocks: &[DocBlockInput]) -> Result<(), String> {
+    for (i, block) in blocks.iter().enumerate() {
+        let type_def = require_type_def(ctx, &block.component_type)?;
+        if block.component_type == "PropertyReference" {
+            property_reference::validate(&block.props_json)?;
+        }
+        if block.yjs_state.is_some() && !type_def.has_yjs_state {
+            return Err(format!(
+                "Block {i}: component type {:?} does not support Yjs state",
+                block.component_type
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn insert_doc_blocks(
+    ctx: &ReducerContext,
+    page_id: u64,
+    parent_id: u64,
+    mut next_order: u32,
+    blocks: Vec<DocBlockInput>,
+) -> Result<Vec<u64>, String> {
+    let mut ids = Vec::with_capacity(blocks.len());
     for block in blocks {
         let id = next_component_node_id(ctx);
         let props = if block.component_type == trellis_panel::COMPONENT_TYPE {
-            trellis_panel::initialize(ctx, root.id, id, &block.props_json)?
+            trellis_panel::initialize(ctx, parent_id, id, &block.props_json)?
         } else {
             block.props_json
         };
         ctx.db.component_node().insert(ComponentNode {
             id,
             surface_id: page_id,
-            parent_id: Some(root.id),
+            parent_id: Some(parent_id),
             component_type: block.component_type,
             props,
             order: next_order,
@@ -1900,6 +1919,7 @@ fn write_page_doc(
             updated_at: ctx.timestamp,
             deleted_at: None,
         });
+        ids.push(id);
         next_order = next_order.saturating_add(1000);
 
         if let Some(data) = block.yjs_state {
@@ -1911,6 +1931,119 @@ fn write_page_doc(
         }
     }
 
+    Ok(ids)
+}
+
+/// Paste after an exact live sibling. Returning the created IDs lets the caller
+/// restore focus and undo its own paste even when another editor inserts nearby.
+#[procedure]
+pub fn paste_page_blocks(
+    ctx: &mut ProcedureContext,
+    after_id: u64,
+    replace_anchor: bool,
+    blocks: Vec<DocBlockInput>,
+) -> Result<Vec<u64>, String> {
+    ctx.try_with_tx(|tx| {
+        let ctx = tx.as_ref();
+        let anchor = require_live_node(ctx, after_id)?;
+        let parent_id = anchor.parent_id.ok_or("Cannot paste beside the root")?;
+        let parent = require_live_node(ctx, parent_id)?;
+        let page = require_component_tree_page(ctx, anchor.surface_id)?;
+        require_page_write(ctx, page.id)?;
+        if blocks.is_empty() || !require_type_def(ctx, &parent.component_type)?.accepts_children {
+            return Err("A paste requires blocks and a container".into());
+        }
+        validate_doc_blocks(ctx, &blocks)?;
+        let siblings = live_siblings_sorted(ctx, page.id, parent_id, None);
+        let index = siblings
+            .iter()
+            .position(|n| n.id == after_id)
+            .ok_or("Missing paste anchor")?
+            + 1;
+        if siblings.len().saturating_add(blocks.len()) > (u32::MAX / 1000) as usize {
+            return Err("Too many siblings to order".into());
+        }
+        for (i, sibling) in siblings.into_iter().enumerate() {
+            let slot = if i < index { i } else { i + blocks.len() };
+            let order = (slot as u32 + 1) * 1000;
+            if sibling.order != order {
+                ctx.db
+                    .component_node()
+                    .id()
+                    .update(ComponentNode { order, ..sibling });
+            }
+        }
+        let ids = insert_doc_blocks(
+            ctx,
+            page.id,
+            parent_id,
+            (index as u32 + 1) * 1000,
+            blocks.clone(),
+        )?;
+        if replace_anchor {
+            let anchor = require_live_node(ctx, after_id)?;
+            ctx.db.component_node().id().update(ComponentNode {
+                deleted_at: Some(ctx.timestamp),
+                updated_at: ctx.timestamp,
+                updated_by: ActorType::Human,
+                ..anchor
+            });
+        }
+        touch_page(ctx, page);
+        Ok(ids)
+    })
+}
+
+/// Apply a structural gesture (or its inverse) in one subscription update.
+#[reducer]
+pub fn set_page_blocks_deleted(
+    ctx: &ReducerContext,
+    page_id: u64,
+    delete_ids: Vec<u64>,
+    restore_ids: Vec<u64>,
+) -> Result<(), String> {
+    use std::collections::BTreeSet;
+    let page = require_component_tree_page(ctx, page_id)?;
+    require_page_write(ctx, page_id)?;
+    let deleting: BTreeSet<_> = delete_ids.into_iter().collect();
+    let restoring: BTreeSet<_> = restore_ids.into_iter().collect();
+    if !deleting.is_disjoint(&restoring) {
+        return Err("Conflicting block changes".into());
+    }
+    for (&id, deleted) in deleting
+        .iter()
+        .map(|id| (id, true))
+        .chain(restoring.iter().map(|id| (id, false)))
+    {
+        let node = require_node(ctx, id)?;
+        if node.surface_id != page_id || node.parent_id.is_none() {
+            return Err("Expected a non-root block on the edited page".into());
+        }
+        if !deleted {
+            let mut parent = node.parent_id;
+            let mut visited = BTreeSet::new();
+            while let Some(pid) = parent {
+                if !visited.insert(pid) {
+                    return Err("Invalid ancestor cycle".into());
+                }
+                let ancestor = require_node(ctx, pid)?;
+                if deleting.contains(&pid)
+                    || (ancestor.deleted_at.is_some() && !restoring.contains(&pid))
+                {
+                    return Err("Cannot restore under a deleted ancestor".into());
+                }
+                parent = ancestor.parent_id;
+            }
+        }
+        if deleted != node.deleted_at.is_some() {
+            ctx.db.component_node().id().update(ComponentNode {
+                deleted_at: deleted.then_some(ctx.timestamp),
+                updated_at: ctx.timestamp,
+                updated_by: ActorType::Human,
+                ..node
+            });
+        }
+    }
     touch_page(ctx, page);
     Ok(())
 }

@@ -109,6 +109,7 @@ import DeletePageReducer from "./delete_page_reducer";
 import DeletePageSubtreeReducer from "./delete_page_subtree_reducer";
 import DeletePropertyReducer from "./delete_property_reducer";
 import DeleteReviewAgentBindingReducer from "./delete_review_agent_binding_reducer";
+import DeleteSelectedPagesReducer from "./delete_selected_pages_reducer";
 import DeleteViewReducer from "./delete_view_reducer";
 import DenyBridgeCommandReducer from "./deny_bridge_command_reducer";
 import DisableAiUserMemoryReducer from "./disable_ai_user_memory_reducer";
@@ -263,6 +264,7 @@ import SetMessageFeedbackReducer from "./set_message_feedback_reducer";
 import SetMessagePageComponentReducer from "./set_message_page_component_reducer";
 import SetOidcTrustPolicyReducer from "./set_oidc_trust_policy_reducer";
 import SetPageAccessRuleReducer from "./set_page_access_rule_reducer";
+import SetPageBlocksDeletedReducer from "./set_page_blocks_deleted_reducer";
 import SetPageEmbeddingReducer from "./set_page_embedding_reducer";
 import SetPageHiddenReducer from "./set_page_hidden_reducer";
 import SetPropertyValueReducer from "./set_property_value_reducer";
@@ -315,6 +317,7 @@ import * as BeginProtectedMailInferenceDispatchProcedure from "./begin_protected
 import * as BeginProtectedMailReadDispatchProcedure from "./begin_protected_mail_read_dispatch_procedure";
 import * as BeginProtectedMailSparseReadDispatchProcedure from "./begin_protected_mail_sparse_read_dispatch_procedure";
 import * as CompleteProtectedMailDiscoveryProcedure from "./complete_protected_mail_discovery_procedure";
+import * as PastePageBlocksProcedure from "./paste_page_blocks_procedure";
 import * as ReadProtectedMailResultProcedure from "./read_protected_mail_result_procedure";
 import * as ReviewProtectedMailConnectorSelectionProcedure from "./review_protected_mail_connector_selection_procedure";
 import * as ReviewProtectedMailDiscoveryProcedure from "./review_protected_mail_discovery_procedure";
@@ -1636,6 +1639,7 @@ const reducersSchema = __reducers(
   __reducerSchema("delete_page_subtree", DeletePageSubtreeReducer),
   __reducerSchema("delete_property", DeletePropertyReducer),
   __reducerSchema("delete_review_agent_binding", DeleteReviewAgentBindingReducer),
+  __reducerSchema("delete_selected_pages", DeleteSelectedPagesReducer),
   __reducerSchema("delete_view", DeleteViewReducer),
   __reducerSchema("deny_bridge_command", DenyBridgeCommandReducer),
   __reducerSchema("disable_ai_user_memory", DisableAiUserMemoryReducer),
@@ -1790,6 +1794,7 @@ const reducersSchema = __reducers(
   __reducerSchema("set_message_page_component", SetMessagePageComponentReducer),
   __reducerSchema("set_oidc_trust_policy", SetOidcTrustPolicyReducer),
   __reducerSchema("set_page_access_rule", SetPageAccessRuleReducer),
+  __reducerSchema("set_page_blocks_deleted", SetPageBlocksDeletedReducer),
   __reducerSchema("set_page_embedding", SetPageEmbeddingReducer),
   __reducerSchema("set_page_hidden", SetPageHiddenReducer),
   __reducerSchema("set_property_value", SetPropertyValueReducer),
@@ -1844,6 +1849,7 @@ const proceduresSchema = __procedures(
   __procedureSchema("begin_protected_mail_read_dispatch", BeginProtectedMailReadDispatchProcedure.params, BeginProtectedMailReadDispatchProcedure.returnType),
   __procedureSchema("begin_protected_mail_sparse_read_dispatch", BeginProtectedMailSparseReadDispatchProcedure.params, BeginProtectedMailSparseReadDispatchProcedure.returnType),
   __procedureSchema("complete_protected_mail_discovery", CompleteProtectedMailDiscoveryProcedure.params, CompleteProtectedMailDiscoveryProcedure.returnType),
+  __procedureSchema("paste_page_blocks", PastePageBlocksProcedure.params, PastePageBlocksProcedure.returnType),
   __procedureSchema("read_protected_mail_result", ReadProtectedMailResultProcedure.params, ReadProtectedMailResultProcedure.returnType),
   __procedureSchema("review_protected_mail_connector_selection", ReviewProtectedMailConnectorSelectionProcedure.params, ReviewProtectedMailConnectorSelectionProcedure.returnType),
   __procedureSchema("review_protected_mail_discovery", ReviewProtectedMailDiscoveryProcedure.params, ReviewProtectedMailDiscoveryProcedure.returnType),
