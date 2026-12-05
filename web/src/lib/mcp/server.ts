@@ -13,6 +13,9 @@
 import { Server } from "@modelcontextprotocol/server";
 import type { McpContext, McpToolEntry } from "./types";
 import { buildToolRegistry } from "./tools";
+import { SCOPE_PAGES_READ, toolFilterForScopes } from "../mcp-oauth/scopes";
+
+const isWorkspacePageRead = toolFilterForScopes([SCOPE_PAGES_READ]);
 
 export const SERVER_INFO = { name: "pear", version: "0.2.0" };
 
@@ -44,6 +47,9 @@ export function createPearMcpServer(
       name: t.name,
       description: t.description,
       inputSchema: t.inputSchema,
+      ...(isWorkspacePageRead(t.name) && {
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      }),
     })),
   }));
 
