@@ -248,6 +248,15 @@ pub fn run_pending_migrations(ctx: &ReducerContext) -> Result<(), String> {
         seed_builtin_component_types(ctx);
         Ok::<(), String>(())
     });
+    run_step!(
+        ctx,
+        "automation_orcha_job_page_context_v1",
+        |ctx: &ReducerContext| {
+            seed_automation_primitives_inner(ctx);
+            Ok::<(), String>(())
+        }
+    );
+
     Ok(())
 }
 
