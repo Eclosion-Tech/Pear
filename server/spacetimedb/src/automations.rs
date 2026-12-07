@@ -394,7 +394,7 @@ pub(crate) fn seed_automation_primitives_inner(ctx: &ReducerContext) {
             AutomationPrimitiveKind::Action,
             "Orcha job",
             "Creates an AI job from the trigger payload (prompt_template supports {{field}} tokens). Executes for real when the rule is Live.",
-            r#"{"type":"object","properties":{"prompt_template":{"type":"string"},"page_id_field":{"type":"string"},"ai_user_id":{"type":"integer"},"tier":{"type":"string"}}}"#,
+            r#"{"type":"object","properties":{"prompt_template":{"type":"string"},"page_id":{"type":"integer","minimum":1},"page_id_field":{"type":"string"},"ai_user_id":{"type":"integer"},"tier":{"type":"string"}}}"#,
         ),
         (
             "condition.payload_field_equals",
@@ -1459,6 +1459,22 @@ fn execute_update_property(
     }))
 }
 
+/// Scheduled triggers have no page in their payload; a rule can bind its job
+/// to a fixed page. Job creation checks the run-as principal's page access.
+fn orcha_job_page_id(config: &Value, payload: &Value) -> Result<Option<u64>, String> {
+    if let Some(page_id) = config.get("page_id") {
+        return json_u64(Some(page_id))
+            .filter(|id| *id > 0)
+            .map(Some)
+            .ok_or_else(|| "OrchaJob page_id must be a positive page ID".to_string());
+    }
+    Ok(config
+        .get("page_id_field")
+        .and_then(Value::as_str)
+        .and_then(|field| json_u64(payload.get(field)))
+        .or_else(|| json_u64(payload.get("page_id"))))
+}
+
 fn execute_orcha_job(
     ctx: &ReducerContext,
     effective_run_as: Identity,
@@ -1475,11 +1491,7 @@ fn execute_orcha_job(
     if prompt.is_empty() {
         return Err("rendered prompt is empty".to_string());
     }
-    let page_id = config
-        .get("page_id_field")
-        .and_then(Value::as_str)
-        .and_then(|f| json_u64(payload.get(f)))
-        .or_else(|| json_u64(payload.get("page_id")));
+    let page_id = orcha_job_page_id(config, payload)?;
     // The AI user whose credentials and governed connection run this job. An
     // explicit `config.ai_user_id` wins; otherwise the run-as principal itself
     // when it is an AI user — "Runs as Kira" means the job is Kira's, using her
@@ -1927,7 +1939,10 @@ fn validate_rule(ctx: &ReducerContext, rule: &AutomationRule) -> Result<(), Stri
     }
 
     for action in ctx.db.automation_action().by_rule().filter(&rule.id) {
-        parse_json_object(&action.config, "action config")?;
+        let config = parse_json_object(&action.config, "action config")?;
+        if action.action_kind == AutomationActionKind::OrchaJob {
+            orcha_job_page_id(&config, &Value::Null)?;
+        }
     }
     for condition in ctx.db.automation_condition().by_rule().filter(&rule.id) {
         parse_json_object(&condition.config, "condition config")?;
@@ -2330,6 +2345,19 @@ mod tests {
         );
         assert!(coerce_property_value(&PropertyType::Number, &json!("nope")).is_err());
         assert!(coerce_property_value(&PropertyType::Ai, &json!("x")).is_err());
+    }
+
+    #[test]
+    fn orcha_jobs_resolve_page_context_for_schedules_and_page_events() {
+        let schedule = json!({"scheduled_at_micros": 123});
+        let event = json!({"parent_id": 40, "page_id": 41});
+        assert_eq!(orcha_job_page_id(&json!({"page_id": 42}), &schedule), Ok(Some(42)));
+        assert_eq!(orcha_job_page_id(&json!({}), &schedule), Ok(None));
+        assert_eq!(orcha_job_page_id(&json!({"page_id": 42, "page_id_field": "parent_id"}), &event), Ok(Some(42)));
+        assert_eq!(orcha_job_page_id(&json!({"page_id_field": "parent_id"}), &event), Ok(Some(40)));
+        assert_eq!(orcha_job_page_id(&json!({"page_id_field": "missing"}), &event), Ok(Some(41)));
+        assert!(orcha_job_page_id(&json!({"page_id": "invalid"}), &event).is_err());
+        assert!(orcha_job_page_id(&json!({"page_id": 0}), &event).is_err());
     }
 
     #[test]
