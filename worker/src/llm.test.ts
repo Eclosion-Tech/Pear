@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   buildOrchaSystemPrompt,
   MAX_ORCHA_TOOL_ROUNDS,
+  ORCHA_CHECKPOINT_ROUNDS,
   callLlm,
   rollbackCreatedPages,
 } from "./llm.js";
@@ -189,42 +190,60 @@ test("every tool call is recorded in the result's trace", async () => {
   assert.match(call.output ?? "", /No context value/);
 });
 
-for (const ending of ["complete", "incomplete", "extra tool", "empty", "provider error"] as const) {
-  test(`Orcha tool budget preserves the last write on ${ending}`, async (t) => {
+for (const scenario of ["already done", "finish on continuation", "done at hard limit", "blocked", "unknown evidence", "failed evidence", "missing next step", "extra tool", "malformed", "provider error", "second grant"] as const) {
+  test(`Orcha checkpoint: ${scenario}`, async (t) => {
     let turns = 0;
+    let reviews = 0;
     const executed: string[] = [];
+    const continues = ["finish on continuation", "done at hard limit", "second grant"].includes(scenario);
     t.mock.method(CompositeToolExecutor.prototype, "execute", async (name: string) => {
       executed.push(name);
-      return JSON.stringify({ ok: true, page_id: 42 });
+      return JSON.stringify({ ok: scenario !== "failed evidence", page_id: 42 });
     });
     const provider: InferenceProvider = {
       async chat(request) {
         turns++;
         const usage = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+        const text = (text: string): ChatResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage });
         const tool = (name: string): ChatResponse => ({
           content: [{ type: "tool_use", id: String(turns), name, input: { page_id: 42 } }],
           stopReason: "tool_use", usage,
         });
-        if (turns <= MAX_ORCHA_TOOL_ROUNDS) {
-          return tool(turns === 1 ? "create_row" : turns === MAX_ORCHA_TOOL_ROUNDS ? "set_property_values" : "get_page");
+        if (request.tools) {
+          if (reviews === 1 && executed.length === ORCHA_CHECKPOINT_ROUNDS) {
+            assert.match(JSON.stringify(request.messages[0]), /Read the saved row/);
+            if (scenario === "finish on continuation") return text("Saved and verified.");
+          }
+          if (!executed.length) return tool("create_row");
+          if (executed.length === ORCHA_CHECKPOINT_ROUNDS - 1) return tool("set_property_values");
+          return tool("get_page");
         }
-        assert.equal(turns, MAX_ORCHA_TOOL_ROUNDS + 1);
-        assert.match(String(request.system), /Tool execution is finished/);
-        assert.equal(request.messages.at(-1)?.role, "user");
-        if (ending === "extra tool") return tool("delete_page");
-        if (ending === "provider error") throw new Error("connection interrupted");
-        const text = { complete: "TASK_COMPLETE: Saved and verified page 42.", incomplete: "TASK_FAILED: Missing a source.", empty: "" }[ending];
-        return { content: [{ type: "text", text }], stopReason: "end_turn", usage };
+        reviews++;
+        const record = JSON.parse(String(request.messages[0].content));
+        assert.equal(record.receipts.at(-1).ref, executed.length);
+        assert.equal(record.roundsAvailable, MAX_ORCHA_TOOL_ROUNDS - executed.length);
+        if (scenario === "extra tool") return tool("delete_page");
+        if (scenario === "provider error") throw new Error("connection interrupted");
+        if (scenario === "malformed") return text("done");
+        const grant = scenario === "missing next step" || (continues && reviews === 1) || scenario === "second grant";
+        return text(JSON.stringify({
+          decision: grant ? "continue" : scenario === "blocked" ? "blocked" : "complete",
+          reason: grant ? "Readback is outstanding." : "Checked the recorded results.",
+          evidence: [scenario === "unknown evidence" ? 999 : executed.length],
+          nextStep: scenario === "missing next step" ? undefined : "Read the saved row.",
+        }));
       },
     };
     const result = await callLlm("Prepare the archive entry", conn, 0n, "", { provider, model: "stub", maxTokens: 100 });
-    assert.equal(result.failed, ending !== "complete");
-    assert.match(result.text, /page 42/);
-    assert.equal(turns, MAX_ORCHA_TOOL_ROUNDS + 1);
-    assert.equal(result.usage.inputTokens, ending === "provider error" ? turns - 1 : turns);
-    assert.equal(executed.length, MAX_ORCHA_TOOL_ROUNDS);
-    assert.equal(executed.at(-1), "set_property_values");
+    const hardLimit = scenario === "second grant" || scenario === "done at hard limit";
+    assert.equal(result.failed, !["already done", "finish on continuation", "done at hard limit"].includes(scenario));
+    assert.equal(executed.length, hardLimit ? MAX_ORCHA_TOOL_ROUNDS : ORCHA_CHECKPOINT_ROUNDS);
+    assert.equal(reviews, hardLimit ? 2 : 1);
+    assert.equal(executed.includes("delete_page"), false);
     assert.equal(result.toolCalls.length, executed.length);
+    assert.match(result.text, /page 42/);
+    if (continues) assert.match(result.text, /Read the saved row/);
+    assert.equal(result.usage.inputTokens, scenario === "provider error" ? turns - 1 : turns);
   });
 }
 
