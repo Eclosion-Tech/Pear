@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useTheme } from "next-themes";
-import { useTable } from "spacetimedb/react";
-import { tables } from "@/src/module_bindings";
+import { useAutomationRules } from "@/src/hooks/useAutomations";
+import { useAiUserProfiles } from "@/src/hooks/useAiUsers";
 import {
   settingsHref,
   settingsSections,
@@ -184,8 +184,8 @@ function ItemSearch({
   hasSections: boolean;
   clear: () => void;
 }) {
-  const [rules, rulesReady] = useTable(tables.automation_rule);
-  const [profiles, profilesReady] = useTable(tables.ai_user_profile);
+  const { rows: rules, ready: rulesReady } = useAutomationRules();
+  const { profiles, isReady: profilesReady } = useAiUserProfiles();
   const matches = [
     ...rules.map((r) => ({
       name: r.name,
