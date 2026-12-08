@@ -8,10 +8,10 @@ export function useAutomationControlData() {
   const [actions] = useTable(tables.automation_action);
   const [conditions] = useTable(tables.automation_condition);
   const [capabilities] = useTable(tables.automation_capability);
-  const [events] = useTable(tables.automation_event_queue);
+  const [events, eventsReady] = useTable(tables.automation_event_queue);
   const [runLogs] = useTable(tables.automation_run_log);
 
-  return { rules, actions, conditions, capabilities, events, runLogs, isReady };
+  return { rules, actions, conditions, capabilities, events, runLogs, isReady, eventsReady };
 }
 
 export function useValidateAutomation() {
