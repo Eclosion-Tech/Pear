@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   buildOrchaSystemPrompt,
+  MAX_ORCHA_TOOL_ROUNDS,
   callLlm,
   rollbackCreatedPages,
 } from "./llm.js";
+import { CompositeToolExecutor } from "./composite-tool-executor.js";
 import { getPearTools, type ConnLike } from "./tools.js";
 import type { InferenceProvider, ChatResponse } from "./providers.js";
 
@@ -186,6 +188,45 @@ test("every tool call is recorded in the result's trace", async () => {
   assert.equal(call.isError, true);
   assert.match(call.output ?? "", /No context value/);
 });
+
+for (const ending of ["complete", "incomplete", "extra tool", "empty", "provider error"] as const) {
+  test(`Orcha tool budget preserves the last write on ${ending}`, async (t) => {
+    let turns = 0;
+    const executed: string[] = [];
+    t.mock.method(CompositeToolExecutor.prototype, "execute", async (name: string) => {
+      executed.push(name);
+      return JSON.stringify({ ok: true, page_id: 42 });
+    });
+    const provider: InferenceProvider = {
+      async chat(request) {
+        turns++;
+        const usage = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+        const tool = (name: string): ChatResponse => ({
+          content: [{ type: "tool_use", id: String(turns), name, input: { page_id: 42 } }],
+          stopReason: "tool_use", usage,
+        });
+        if (turns <= MAX_ORCHA_TOOL_ROUNDS) {
+          return tool(turns === 1 ? "create_row" : turns === MAX_ORCHA_TOOL_ROUNDS ? "set_property_values" : "get_page");
+        }
+        assert.equal(turns, MAX_ORCHA_TOOL_ROUNDS + 1);
+        assert.match(String(request.system), /Tool execution is finished/);
+        assert.equal(request.messages.at(-1)?.role, "user");
+        if (ending === "extra tool") return tool("delete_page");
+        if (ending === "provider error") throw new Error("connection interrupted");
+        const text = { complete: "TASK_COMPLETE: Saved and verified page 42.", incomplete: "TASK_FAILED: Missing a source.", empty: "" }[ending];
+        return { content: [{ type: "text", text }], stopReason: "end_turn", usage };
+      },
+    };
+    const result = await callLlm("Prepare the archive entry", conn, 0n, "", { provider, model: "stub", maxTokens: 100 });
+    assert.equal(result.failed, ending !== "complete");
+    assert.match(result.text, /page 42/);
+    assert.equal(turns, MAX_ORCHA_TOOL_ROUNDS + 1);
+    assert.equal(result.usage.inputTokens, ending === "provider error" ? turns - 1 : turns);
+    assert.equal(executed.length, MAX_ORCHA_TOOL_ROUNDS);
+    assert.equal(executed.at(-1), "set_property_values");
+    assert.equal(result.toolCalls.length, executed.length);
+  });
+}
 
 test("a text-only reply yields an empty trace", async () => {
   const res = await run("nothing to do");

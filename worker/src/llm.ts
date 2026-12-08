@@ -204,8 +204,12 @@ export interface LlmResult {
   toolCalls: StoredToolCall[];
 }
 
+// Each tool round can contain a batch of calls. The final reporting turn has
+// a separate allowance and cannot execute a tool.
+export const MAX_ORCHA_TOOL_ROUNDS = 40;
+
 /** Per-call caps for the persisted trace — tighter than a chat message's
- * `tool_calls_json` because a task can run up to MAX_ITERATIONS rounds. */
+ * `tool_calls_json` because a task can run up to MAX_ORCHA_TOOL_ROUNDS rounds. */
 export const TRACE_INPUT_CHARS = 1_000;
 export const TRACE_OUTPUT_CHARS = 2_000;
 /** Calls beyond this are dropped from the trace (a marker call is appended). */
@@ -433,16 +437,24 @@ export async function callLlm(
     cacheReadInputTokens: 0,
   };
 
-  let iterations = 0;
-  const MAX_ITERATIONS = 25;
+  let toolRounds = 0;
 
   try {
-    while (iterations++ < MAX_ITERATIONS) {
+    for (;;) {
+      const reporting = toolRounds === MAX_ORCHA_TOOL_ROUNDS;
+      const remaining = MAX_ORCHA_TOOL_ROUNDS - toolRounds;
+      let instructions = systemPrompt;
+      if (reporting) {
+        instructions += "\nTool execution is finished. Inspect the recorded results and respond in text. If every requested outcome is verified, begin TASK_COMPLETE: and state the evidence. Otherwise begin TASK_FAILED: and identify the unfinished work.";
+      } else if (remaining <= 5) {
+        instructions += `\n${remaining} tool rounds remain. Prioritize the required writes and verification, then report the result.`;
+      }
       const response = await inf.chat({
         model,
         maxTokens,
-        system: systemPrompt,
+        system: instructions,
         messages,
+        // Keep tool definitions consistent with tool calls in the transcript.
         tools,
       });
 
@@ -460,6 +472,22 @@ export async function callLlm(
       // Provider fields and model-generated tool names are content, not a safe
       // diagnostic vocabulary. Keep only host-computed counts here.
       console.log(`[worker] LLM response — tool_calls=${toolCalls.length} content_blocks=${response.content.length}`);
+
+      if (reporting) {
+        const report = response.content
+          .filter((block) => block.type === "text")
+          .map((block) => block.text)
+          .join("\n").trim();
+        const complete = /^TASK_COMPLETE:\s*([\s\S]*\S)$/i.exec(report);
+        const validReport = toolCalls.length === 0 && response.stopReason === "end_turn";
+        const success = validReport && complete !== null;
+        let summary = `TASK_FAILED: Could not confirm completion after ${toolRounds} tool rounds.`;
+        if (success) summary = complete[1].trim();
+        else if (validReport && /^TASK_FAILED:/i.test(report)) summary = report;
+        // At the limit, writes may already be committed and verified (e.g.
+        // marking an episode Complete). Keep artifacts available for retry.
+        return { text: appendArtifacts(summary, artifactPageIds), usage, failed: !success, toolCalls: trace };
+      }
 
       if (toolCalls.length === 0 || response.stopReason === "end_turn") {
         const textBlock = response.content.find((b) => b.type === "text");
@@ -507,18 +535,15 @@ export async function callLlm(
       }
 
       messages.push({ role: "user", content: toolResults });
+      toolRounds++;
     }
-
-    const summary = "TASK_FAILED: Reached maximum tool iterations.";
-    const rollback = await rollbackCreatedPages(toolExecutor, createdPageIds, trace);
-    for (const pageId of rollback.deletedPageIds) artifactPageIds.delete(pageId);
-    return {
-      text: appendArtifacts(appendRollbackSummary(summary, rollback), artifactPageIds),
-      usage,
-      failed: true,
-      toolCalls: trace,
-    };
   } catch (err) {
+    if (toolRounds === MAX_ORCHA_TOOL_ROUNDS) {
+      return {
+        text: appendArtifacts(`TASK_FAILED: Final report unavailable after ${toolRounds} tool rounds.`, artifactPageIds),
+        usage, failed: true, toolCalls: trace,
+      };
+    }
     const rollback = await rollbackCreatedPages(toolExecutor, createdPageIds, trace);
     const message = appendRollbackSummary(
       err instanceof Error ? err.message : String(err),
