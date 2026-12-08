@@ -66,6 +66,7 @@ import CreateReviewAgentBindingReducer from "../create_review_agent_binding_redu
 import CreateSensorTriageRoutineReducer from "../create_sensor_triage_routine_reducer";
 import CreateTrellisPanelReducer from "../create_trellis_panel_reducer";
 import CreateViewReducer from "../create_view_reducer";
+import CreateViewRowReducer from "../create_view_row_reducer";
 import DeleteAiUserReducer from "../delete_ai_user_reducer";
 import DeleteAiUserRoutineReducer from "../delete_ai_user_routine_reducer";
 import DeleteApiEndpointReducer from "../delete_api_endpoint_reducer";
@@ -338,6 +339,7 @@ export type CreateReviewAgentBindingParams = __Infer<typeof CreateReviewAgentBin
 export type CreateSensorTriageRoutineParams = __Infer<typeof CreateSensorTriageRoutineReducer>;
 export type CreateTrellisPanelParams = __Infer<typeof CreateTrellisPanelReducer>;
 export type CreateViewParams = __Infer<typeof CreateViewReducer>;
+export type CreateViewRowParams = __Infer<typeof CreateViewRowReducer>;
 export type DeleteAiUserParams = __Infer<typeof DeleteAiUserReducer>;
 export type DeleteAiUserRoutineParams = __Infer<typeof DeleteAiUserRoutineReducer>;
 export type DeleteApiEndpointParams = __Infer<typeof DeleteApiEndpointReducer>;

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTable } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
-import { useSetPropertyValue, useCreatePage } from "@/src/hooks/usePages";
+import { useSetPropertyValue } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
 import type { DatabaseSchemaRow, PropertyDefinitionRow } from "@/src/hooks/useDatabase";
 import { parseSelectConfig, getOptionColorClass } from "@/src/lib/formulaEval";
@@ -17,6 +17,8 @@ interface BoardViewProps {
   rows: PageRow[];
   groupByPropertyId: string | null;
   onSetGroupByPropertyId: (id: string | null) => void;
+  onAddRow: (propertyId: bigint, value: string | null, multi: boolean) => void;
+  adding: boolean;
   onOpenRow: (row: PageRow) => void;
 }
 
@@ -183,11 +185,12 @@ export function BoardView({
   rows,
   groupByPropertyId,
   onSetGroupByPropertyId,
+  onAddRow,
+  adding,
   onOpenRow,
 }: BoardViewProps) {
   const [allValues] = useTable(tables.page_property_value);
   const setPropertyValue = useSetPropertyValue();
-  const createPage = useCreatePage();
 
   const [draggedRowId, setDraggedRowId] = useState<bigint | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
@@ -321,20 +324,6 @@ export function BoardView({
     setDraggedRowId(null);
   }
 
-  async function createNewRowInColumn(columnValue: string | null) {
-    await createPage({
-      parentId: page.id,
-      pageType: { tag: "Doc" },
-      title: "Untitled",
-    });
-    // We can't set the property value on creation in one call, but the row
-    // will appear in "No value" first; a follow-up set is needed once we
-    // have the new row id. For now the UX creates the card; the user can
-    // then drag it or open it to assign the value.
-    // TODO: wire up post-creation property set once createPage returns the id.
-    void columnValue;
-  }
-
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -355,7 +344,7 @@ export function BoardView({
       </div>
 
       {/* Column layout */}
-      <div className="flex gap-4 overflow-x-auto px-4 py-4 items-start flex-1">
+      <div className="flex min-h-0 gap-4 overflow-auto px-4 py-4 items-start flex-1">
         {columns.map((col) => {
           const colKey = col.value ?? "__none";
           const isDragTarget = dragOverColumn === colKey;
@@ -366,7 +355,7 @@ export function BoardView({
               className="flex-shrink-0 w-72 flex flex-col gap-2"
             >
               {/* Column header */}
-              <div className="flex items-center justify-between px-1">
+              <div className="sticky top-0 z-[1] flex items-center justify-between bg-white px-1 py-1 dark:bg-neutral-950">
                 <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
                   {col.label}
                 </span>
@@ -409,7 +398,8 @@ export function BoardView({
 
                 {/* New row button */}
                 <button
-                  onClick={() => createNewRowInColumn(col.value)}
+                  disabled={adding}
+                  onClick={() => onAddRow(groupByProperty.id, col.value, isMulti)}
                   className="text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 py-1 px-2 rounded hover:bg-neutral-200/60 dark:hover:bg-neutral-700/60 transition-colors text-left"
                 >
                   + New

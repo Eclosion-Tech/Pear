@@ -47,7 +47,7 @@ export function DatabasePage({ page }: DatabasePageProps) {
   }
 
   return (
-    <div className="relative flex flex-col h-full">
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col">
       <div className={`shrink-0 px-4 pt-4 pb-2 md:block md:px-8 md:pt-8 md:pb-4 ${historyOpen ? "hidden" : ""}`}>
         <PageTemplatePicker key={String(page.id)} pageId={page.id} />
         <Breadcrumb ancestors={ancestors} currentTitle={title} />
@@ -137,7 +137,7 @@ export function DatabasePage({ page }: DatabasePageProps) {
         </div>
         <p className="text-xs text-neutral-400 dark:text-neutral-600 mt-1">Database</p>
       </div>
-      <div className={`min-h-0 min-w-0 flex-1 overflow-auto px-2 pb-8 md:block md:px-4 ${historyOpen ? "hidden" : ""}`}>
+      <div className={`min-h-0 min-w-0 flex-1 overflow-hidden px-2 md:block md:px-4 ${historyOpen ? "hidden" : ""}`}>
         <GridView page={page} />
       </div>
 

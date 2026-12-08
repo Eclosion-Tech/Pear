@@ -94,6 +94,7 @@ import CreateReviewAgentBindingReducer from "./create_review_agent_binding_reduc
 import CreateSensorTriageRoutineReducer from "./create_sensor_triage_routine_reducer";
 import CreateTrellisPanelReducer from "./create_trellis_panel_reducer";
 import CreateViewReducer from "./create_view_reducer";
+import CreateViewRowReducer from "./create_view_row_reducer";
 import DeleteAiUserReducer from "./delete_ai_user_reducer";
 import DeleteAiUserRoutineReducer from "./delete_ai_user_routine_reducer";
 import DeleteApiEndpointReducer from "./delete_api_endpoint_reducer";
@@ -1624,6 +1625,7 @@ const reducersSchema = __reducers(
   __reducerSchema("create_sensor_triage_routine", CreateSensorTriageRoutineReducer),
   __reducerSchema("create_trellis_panel", CreateTrellisPanelReducer),
   __reducerSchema("create_view", CreateViewReducer),
+  __reducerSchema("create_view_row", CreateViewRowReducer),
   __reducerSchema("delete_ai_user", DeleteAiUserReducer),
   __reducerSchema("delete_ai_user_routine", DeleteAiUserRoutineReducer),
   __reducerSchema("delete_api_endpoint", DeleteApiEndpointReducer),

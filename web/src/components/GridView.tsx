@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback, type RefObject } from "react";
-import { useTable, useSpacetimeDB } from "spacetimedb/react";
-import { tables } from "@/src/module_bindings";
+import { useTable, useSpacetimeDB, useReducer } from "spacetimedb/react";
+import { tables, reducers } from "@/src/module_bindings";
 import {
   useChildPages,
   useCreatePage,
@@ -32,7 +32,8 @@ import {
 } from "@/src/hooks/useDatabase";
 import type { PropertyDefinitionRow } from "@/src/hooks/useDatabase";
 import { PropertyCell } from "./PropertyCell";
-import { dateOnlyKey } from "../lib/date-only";
+import { initialFilteredValue, matchesCell, inputCell, type FilterOperator, type FilterRule } from "@/src/lib/filteredRow";
+import type { PropertyValue } from "@/src/module_bindings/types";
 import {
   buildSiblingValues,
   parseSelectConfig,
@@ -62,21 +63,6 @@ import { FloatingPopup } from "./FloatingPopup";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 
 // ──── Filter types & helpers ──────────────────────────────────────────────────
-
-type FilterOperator =
-  | "contains" | "does_not_contain"
-  | "is" | "is_not"
-  | "equals" | "not_equals" | "gt" | "gte" | "lt" | "lte"
-  | "is_empty" | "is_not_empty"
-  | "checked" | "unchecked"
-  | "before" | "after" | "on";
-
-interface FilterRule {
-  id: string;
-  propertyId: bigint | null; // null = row title
-  operator: FilterOperator;
-  value: string;
-}
 
 // ──── Sort types & helpers ────────────────────────────────────────────────────
 
@@ -189,105 +175,10 @@ function configOptions(cfg: string): string[] {
   return Array.isArray(parsed.options) ? (parsed.options as string[]) : [];
 }
 
-function isPropValueEmpty(pv: { tag: string; value: unknown }): boolean {
-  switch (pv.tag) {
-    case "Text": case "Select": case "Url":
-      return (pv.value as string).trim() === "";
-    case "MultiSelect":
-      return (pv.value as string[]).length === 0;
-    case "Relation":
-      return (pv.value as bigint[]).length === 0;
-    case "Date":
-      return (pv.value as bigint) === BigInt(0);
-    default:
-      return false;
-  }
-}
-
 type PropValRow = { pageId: bigint; propertyDefinitionId: bigint; value: { tag: string; value: unknown } };
 /** One row's property values, same element type as `usePagePropertyValues`. */
 type RowPropertyValues = ReturnType<typeof usePagePropertyValues>;
 const NO_ROW_VALUES: RowPropertyValues = [];
-
-function matchesTextOp(text: string, op: FilterOperator, value: string): boolean {
-  const t = text.toLowerCase();
-  const v = value.toLowerCase();
-  switch (op) {
-    case "contains": return t.includes(v);
-    case "does_not_contain": return !t.includes(v);
-    case "is": return t === v;
-    case "is_not": return t !== v;
-    case "is_empty": return text.trim() === "";
-    case "is_not_empty": return text.trim() !== "";
-    default: return true;
-  }
-}
-
-function matchesFilter(
-  row: PageRow,
-  filter: FilterRule,
-  valueByPageProp: ReadonlyMap<string, PropValRow>,
-  properties: PropertyDefinitionRow[],
-): boolean {
-  const { propertyId, operator, value } = filter;
-
-  if (propertyId === null) {
-    return matchesTextOp(row.title ?? "", operator, value);
-  }
-
-  const pv = valueByPageProp.get(`${row.id}|${propertyId}`);
-
-  if (operator === "is_empty") return !pv || isPropValueEmpty(pv.value);
-  if (operator === "is_not_empty") return !!pv && !isPropValueEmpty(pv.value);
-  if (!pv) return false;
-
-  const val = pv.value;
-  switch (val.tag) {
-    case "Text": case "Url":
-      return matchesTextOp(val.value as string, operator, value);
-    case "Number": {
-      const n = parseFloat(value);
-      if (isNaN(n)) return true;
-      const v2 = val.value as number;
-      if (operator === "equals") return v2 === n;
-      if (operator === "not_equals") return v2 !== n;
-      if (operator === "gt") return v2 > n;
-      if (operator === "gte") return v2 >= n;
-      if (operator === "lt") return v2 < n;
-      if (operator === "lte") return v2 <= n;
-      return true;
-    }
-    case "Select":
-      if (operator === "is") return (val.value as string) === value;
-      if (operator === "is_not") return (val.value as string) !== value;
-      return true;
-    case "MultiSelect":
-      if (operator === "contains") return (val.value as string[]).includes(value);
-      if (operator === "does_not_contain") return !(val.value as string[]).includes(value);
-      return true;
-    case "Checkbox":
-      if (operator === "checked") return val.value === true;
-      if (operator === "unchecked") return val.value === false;
-      return true;
-    case "Date": {
-      const inputTs = new Date(value).getTime();
-      if (isNaN(inputTs)) return true;
-      const rowTs = Number(val.value as bigint);
-      if (operator === "before") return rowTs < inputTs;
-      if (operator === "after") return rowTs > inputTs;
-      if (operator === "on")
-        return dateOnlyKey(rowTs) === dateOnlyKey(inputTs);
-      return true;
-    }
-    case "Relation": {
-      const linked = val.value as bigint[];
-      if (operator === "contains") return linked.some((id) => String(id) === value);
-      if (operator === "does_not_contain") return !linked.some((id) => String(id) === value);
-      return true;
-    }
-    default: return true;
-  }
-}
 
 // ─── View config (column widths) ──────────────────────────────────────────────
 
@@ -628,7 +519,9 @@ export function GridView({ page }: GridViewProps) {
   const filteredRows = useMemo(() => {
     if (activeFilters.length === 0) return rows;
     return rows.filter((row) =>
-      activeFilters.every((f) => matchesFilter(row, f, valueByPageProp, properties)),
+      activeFilters.every(f => matchesCell(f, f.propertyId === null
+        ? { tag: "Text", value: row.title ?? "" }
+        : valueByPageProp.get(`${row.id}|${f.propertyId}`)?.value)),
     );
   }, [rows, activeFilters, valueByPageProp, properties]);
 
@@ -702,34 +595,23 @@ export function GridView({ page }: GridViewProps) {
   const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
 
   // ── Row virtualization (ticket 14386) ──────────────────────────────────────
-  // Windowed against DatabasePage's overflow-auto scroller: only ~a viewport
-  // of <GridRow>s mounts instead of all R rows (the DOM was R×(P+2) cells).
-  // Rows are ~36px (h-9); measureElement corrects for borders/zoom drift.
-  const [gridScrollEl, setGridScrollEl] = useState<HTMLElement | null>(null);
-  const [gridScrollMargin, setGridScrollMargin] = useState(0);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLTableSectionElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
   useEffect(() => {
-    let el: HTMLElement | null = tableRef.current?.parentElement ?? null;
-    while (el) {
-      const { overflowY } = getComputedStyle(el);
-      if (overflowY === "auto" || overflowY === "scroll") break;
-      el = el.parentElement;
-    }
-    setGridScrollEl(el);
+    const header = headerRef.current;
+    if (!header) return;
+    const observer = new ResizeObserver(() => setHeaderHeight(header.offsetHeight));
+    observer.observe(header);
+    return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (!gridScrollEl || !tableRef.current) return;
-    setGridScrollMargin(
-      tableRef.current.getBoundingClientRect().top -
-        gridScrollEl.getBoundingClientRect().top +
-        gridScrollEl.scrollTop,
-    );
-  }, [gridScrollEl, filterBarOpen, sortBarOpen, viewMode]);
   const rowVirtualizer = useVirtualizer({
     count: sortedRows.length,
-    getScrollElement: () => gridScrollEl,
+    getScrollElement: () => gridScrollRef.current,
     estimateSize: () => 36,
     overscan: 12,
-    scrollMargin: gridScrollMargin,
+    scrollMargin: headerHeight,
+    enabled: viewMode === "grid",
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualPadTop =
@@ -1034,97 +916,83 @@ export function GridView({ page }: GridViewProps) {
     }
   }
 
-  // Refs so the default-application callback can see the latest values
-  const rowsRef = useRef(rows);
-  rowsRef.current = rows;
-  const allPropValsRef = useRef(allPropertyValues);
-  allPropValsRef.current = allPropertyValues;
+  const createViewRow = useReducer(reducers.createViewRow);
+  const [rowError, setRowError] = useState("");
+  const [adding, setAdding] = useState(false);
+  type ColumnGroup = { id: bigint; value: string | null; multi: boolean };
+  const [missing, setMissing] = useState<{ name: string; id: bigint | null; type: string; config: string; group?: ColumnGroup } | null>(null);
+  const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
 
-  async function handleAddRow() {
-    await ensureSchemaAndView();
-
-    const existingRowIds = new Set(rowsRef.current.map((r) => String(r.id)));
-
-    // Resolve name column default from schema config
-    let title = "Untitled";
-    if (schema?.config) {
-      const nameDefault = getDefaultExpr(schema.config);
-      if (nameDefault) {
-        const userHex = identity?.toHexString() ?? "";
-        const existingTitles = rowsRef.current.map((r) => r.title ?? "");
-        const resolved = resolveDefault(nameDefault, "Text", {
-          userIdentityHex: userHex,
-          siblingValues: {},
-          existingColumnValues: existingTitles,
-          selectOptions: [],
-        });
-        if (resolved && resolved.tag === "Text") {
-          title = resolved.value;
-        }
-      }
-    }
-
-    await createPage({
-      parentId: page.id,
-      pageType: { tag: "Doc" },
-      title,
-    });
-
-    const currentProps = propertiesRef.current;
-    const propsWithDefaults = currentProps
-      .filter((p): p is NonNullable<typeof p> => !!p && !!getDefaultExpr(p.config))
-      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
-    if (propsWithDefaults.length === 0) return;
-
-    // Poll for the new row to appear in the subscription via ref.
-    const newRow = await new Promise<PageRow | null>((resolve) => {
-      let attempts = 0;
-      const interval = setInterval(() => {
-        const found = rowsRef.current.find((r) => !existingRowIds.has(String(r.id)));
-        if (found) { clearInterval(interval); resolve(found); }
-        if (++attempts > 30) { clearInterval(interval); resolve(null); }
-      }, 100);
-    });
-    if (!newRow) return;
-
-    const userHex = identity?.toHexString() ?? "";
-    const siblingValues: Record<string, string> = {};
-
-    for (const prop of propsWithDefaults) {
-      const expr = getDefaultExpr(prop.config);
-      if (!expr) continue;
-
-      const cfg = parseSelectConfig(prop.config);
-      const existingColumnValues: string[] = (allPropValsRef.current as unknown as PropValRow[])
-        .filter((pv) => pv.propertyDefinitionId === prop.id)
-        .map((pv) => {
-          const v = pv.value;
-          return v.tag === "Text" || v.tag === "Select" || v.tag === "Url"
-            ? (v.value as string) : String(v.value);
-        });
-
-      const resolved = resolveDefault(expr, prop.propertyType.tag, {
-        userIdentityHex: userHex,
-        siblingValues,
-        existingColumnValues,
-        selectOptions: cfg.options,
+  async function handleAddRow(group?: ColumnGroup, inputs: Record<string, string> = {}) {
+    if (adding) return;
+    setRowError("");
+    setMissing(null);
+    setDraftInputs(inputs);
+    setAdding(true);
+    try {
+      await ensureSchemaAndView();
+      const filters = [...activeFilters];
+      if (group) filters.push({
+        id: "board-column", propertyId: group.id, value: group.value ?? "",
+        operator: group.value === null ? "is_empty" : group.multi ? "contains" : "is",
       });
-
-      if (resolved) {
-        setPropertyValue({
-          pageId: newRow.id,
-          propertyDefinitionId: prop.id,
-          value: resolved,
+      const userIdentityHex = identity?.toHexString() ?? "";
+      const siblingValues: Record<string, string> = {};
+      const values: { propertyDefinitionId: bigint; value: PropertyValue }[] = [];
+      let title = "Untitled";
+      if (schema?.config) {
+        const resolved = resolveDefault(getDefaultExpr(schema.config) ?? "", "Text", {
+          userIdentityHex, siblingValues, existingColumnValues: rows.map(r => r.title), selectOptions: [],
         });
-        if (resolved.tag === "Text" || resolved.tag === "Select" || resolved.tag === "Url") {
-          siblingValues[prop.name] = resolved.value as string;
-        } else if (resolved.tag === "Number") {
-          siblingValues[prop.name] = String(resolved.value);
-        } else if (resolved.tag === "Checkbox") {
-          siblingValues[prop.name] = String(resolved.value);
+        if (resolved?.tag === "Text") title = resolved.value;
+      }
+
+      function choose(id: bigint | null, name: string, type: string, config: string, fallback?: PropertyValue) {
+        const rules = filters.filter(f => f.propertyId === id);
+        const key = id === null ? "title" : String(id);
+        const options = parseSelectConfig(config).options;
+        if (Object.hasOwn(inputs, key)) {
+          const value = inputCell(type, inputs[key]);
+          if (value && rules.every(f => matchesCell(f, value))) return { value };
+          setRowError(`Choose a value for ${name} that matches every active filter.`);
+        } else {
+          const seed = initialFilteredValue(type, rules, fallback, options);
+          if (seed.conflict) throw new Error(`The filters for ${name} conflict or contain an invalid value. Adjust them before adding a row.`);
+          if (!seed.needsInput) return seed;
+        }
+        if (!["Text", "Url", "Select", "MultiSelect", "Number", "Date", "Relation"].includes(type)) {
+          throw new Error(`Adjust the filter for ${name} before adding a row. This field cannot be filled here.`);
+        }
+        setMissing({ id, name, type, config, group });
+        return null;
+      }
+
+      const name = choose(null, "Name", "Text", "{}", { tag: "Text", value: title });
+      if (!name) return;
+      if (name.value?.tag !== "Text" || !name.value.value.trim()) throw new Error("A row needs a name. Adjust the empty-name filter.");
+      title = name.value.value;
+      for (const prop of properties) {
+        const expr = getDefaultExpr(prop.config);
+        const fallback = expr ? resolveDefault(expr, prop.propertyType.tag, {
+          userIdentityHex, siblingValues, selectOptions: parseSelectConfig(prop.config).options,
+          existingColumnValues: allPropertyValues.filter(v => v.propertyDefinitionId === prop.id).map(v => String(v.value.value)),
+        }) : undefined;
+        const seed = choose(prop.id, prop.name, prop.propertyType.tag, prop.config, fallback ?? undefined);
+        if (!seed) return;
+        if (seed.value) {
+          values.push({ propertyDefinitionId: prop.id, value: seed.value });
+          if (["Text","Select","Url","Number","Checkbox"].includes(seed.value.tag)) siblingValues[prop.name] = String(seed.value.value);
         }
       }
+      if (filters.some(f => f.propertyId !== null && !properties.some(p => p.id === f.propertyId))) {
+        throw new Error("A filtered column is unavailable. Refresh the view before adding a row.");
+      }
+      await createViewRow({ databasePageId: page.id, title, values });
+      setDraftInputs({});
+    } catch (error) {
+      setRowError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -1181,11 +1049,11 @@ export function GridView({ page }: GridViewProps) {
 
   return (
     <div
-      className="flex flex-col"
+      className="flex h-full min-h-0 flex-col"
       onContextMenu={(e) => e.stopPropagation()}
     >
       {/* Sticky toolbar: stays pinned while table content scrolls */}
-      <div className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
+      <div className="relative z-10 shrink-0 bg-white dark:bg-neutral-950">
       {/* Grid toolbar */}
       <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
         <button
@@ -1332,15 +1200,17 @@ export function GridView({ page }: GridViewProps) {
       </div>{/* end sticky toolbar */}
 
       {viewMode === "list" && (
-        <ListView
-          rows={sortedRows}
-          properties={displayProperties}
-          valuesByPage={valuesByPage}
-          selectedRowIds={selectedRowIds}
-          anyRowsSelected={selectedRowIds.size > 0}
-          onRowSelect={toggleRowSelect}
-          onOpenRow={(r) => { clearRowSelection(); setSelectedRow(r); }}
-        />
+        <div className="min-h-0 flex-1 overflow-auto">
+          <ListView
+            rows={sortedRows}
+            properties={displayProperties}
+            valuesByPage={valuesByPage}
+            selectedRowIds={selectedRowIds}
+            anyRowsSelected={selectedRowIds.size > 0}
+            onRowSelect={toggleRowSelect}
+            onOpenRow={(r) => { clearRowSelection(); setSelectedRow(r); }}
+          />
+        </div>
       )}
       {viewMode === "kanban" && (
         <BoardView
@@ -1355,10 +1225,12 @@ export function GridView({ page }: GridViewProps) {
             cfg.boardGroupByPropertyId = id ?? undefined;
             updateViewConfig({ viewId: view.id, config: serializeViewConfig(cfg) });
           }}
+          onAddRow={(id, value, multi) => void handleAddRow({ id, value, multi })}
+          adding={adding}
           onOpenRow={(row) => { clearRowSelection(); setSelectedRow(row); }}
         />
       )}
-      <div className={`overflow-x-auto${viewMode === "list" || viewMode === "kanban" ? " hidden" : ""}${isResizing || draggingColKey ? " select-none" : ""}${isResizing ? " cursor-col-resize" : ""}${draggingColKey ? " cursor-grabbing" : ""}`}>
+      <div ref={gridScrollRef} className={`min-h-0 min-w-0 flex-1 overflow-auto${viewMode === "list" || viewMode === "kanban" ? " hidden" : ""}${isResizing || draggingColKey ? " select-none" : ""}${isResizing ? " cursor-col-resize" : ""}${draggingColKey ? " cursor-grabbing" : ""}`}>
         <table
           ref={tableRef}
           className={`border-collapse text-sm${fillSource ? " cursor-nwse-resize select-none" : ""}`}
@@ -1380,11 +1252,11 @@ export function GridView({ page }: GridViewProps) {
             ))}
             <col style={{ width: 40 }} />
           </colgroup>
-          <thead>
+          <thead ref={headerRef} className="sticky top-0 z-[3] bg-white dark:bg-neutral-950">
             <tr className="border-b border-neutral-200 dark:border-neutral-800">
               <th
                 ref={nameColRef}
-                className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase tracking-wider border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 sticky left-0 z-[2] relative group/col overflow-hidden [box-shadow:1px_0_0_0_#e5e7eb] dark:[box-shadow:1px_0_0_0_#262626]"
+                className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase tracking-wider border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 sticky left-0 z-[2] group/col overflow-hidden [box-shadow:1px_0_0_0_#e5e7eb] dark:[box-shadow:1px_0_0_0_#262626]"
               >
                 <button
                   className="flex items-center gap-1 w-full text-left hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors"
@@ -1604,13 +1476,26 @@ export function GridView({ page }: GridViewProps) {
         </table>
       </div>
 
-      <div className="border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
+      <div className="shrink-0 border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
         <button
-          onClick={handleAddRow}
+          disabled={adding}
+          onClick={() => void handleAddRow()}
           className="text-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 transition-colors"
         >
           + New row
         </button>
+        {missing && <form className="mt-2 flex flex-wrap items-center gap-2 text-sm"
+          onSubmit={e => { e.preventDefault(); void handleAddRow(missing.group, draftInputs); }}>
+          <label>New row · {missing.name}
+            <FilterValueInput propType={missing.type} propConfig={missing.config}
+              operator={missing.type === "Relation" ? "contains" : "is"}
+              value={draftInputs[String(missing.id ?? "title")] ?? ""}
+              onChange={v => setDraftInputs(previous => ({ ...previous, [String(missing.id ?? "title")]: v }))} />
+          </label>
+          <button type="submit" disabled={adding}>Add row</button>
+          <button type="button" onClick={() => { setMissing(null); setRowError(""); }}>Cancel</button>
+        </form>}
+        {rowError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{rowError}</p>}
       </div>
 
       {selectedRow && (
