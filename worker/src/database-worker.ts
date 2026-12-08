@@ -655,9 +655,9 @@ export class DatabaseWorker {
       return;
     }
 
+    let usage: TokenUsage | undefined;
     try {
       let result: string;
-      let usage: TokenUsage | undefined;
 
       switch (task.taskType) {
         case "orchestrate":
@@ -688,6 +688,7 @@ export class DatabaseWorker {
           );
           // Persist the execution trace before the terminal reducer so a
           // finished task (done OR failed) always has its trace on the job.
+          usage = llmOut.usage;
           await this.persistToolTrace(conn, task, llmOut.toolCalls);
           // A subagent that self-reported it couldn't finish (TASK_FAILED:) must
           // fail the task, not report success — otherwise a blocked subtask shows
@@ -698,7 +699,6 @@ export class DatabaseWorker {
             throw new Error(llmOut.text);
           }
           result = llmOut.text;
-          usage = llmOut.usage;
           break;
         }
       }
@@ -716,7 +716,7 @@ export class DatabaseWorker {
         console.error(`${this.logTag} task_failure_record_failed task_id=${task.id}`);
       }
 
-      this.recordUsage(conn, task, startMs);
+      this.recordUsage(conn, task, startMs, usage);
     } finally {
       this.inFlight.delete(task.id);
     }
