@@ -1,6 +1,11 @@
 import type { PhononTTS } from "phonon-tts";
 import { setDownloadPercent, updateDownloadProgress } from "./download";
-import { narrationPassages } from "./text";
+import {
+  narrationPassages,
+  type ReadingCue,
+  type ReadingText,
+  type ReadingPassage,
+} from "./text";
 import { narrationVoices, type NarrationVoice } from "./voices";
 
 const repo =
@@ -66,10 +71,11 @@ function engine(startingDownload: boolean) {
 export type PlayerState = "loading" | "playing" | "paused";
 
 export function narrate(
-  getText: () => string | Promise<string>,
+  getText: () => ReadingText | Promise<ReadingText>,
   voice: NarrationVoice,
   update: (state: PlayerState, detail?: string) => void,
   allowDownload = false,
+  onCue?: (cue: ReadingCue) => void,
 ) {
   active?.abort();
   clearTimeout(idle);
@@ -86,8 +92,13 @@ export function narrate(
   const done = (async () => {
     try {
       await resumed;
-      const text = (await getText()).trim();
-      if (!text) throw new Error("There is no text to read on this page.");
+      const input = await getText();
+      const passages: ReadingPassage[] =
+        typeof input === "string"
+          ? Array.from(narrationPassages(input), (text) => ({ text }))
+          : input;
+      if (!passages.length)
+        throw new Error("There is no text to read on this page.");
       signal.throwIfAborted();
       const needsDownload = !loaded && !(await modelCached());
       signal.throwIfAborted();
@@ -98,9 +109,15 @@ export function narrate(
       let end = context.currentTime;
       let started = false;
       const wait = () => new Promise((resolve) => setTimeout(resolve, 60));
-      for (const passage of narrationPassages(text)) {
+      // A one-frame silent marker fires on the playback clock, including after a
+      // pause. Synthesis can already be working on the next paragraph by then.
+      const markerBuffer = onCue
+        ? context.createBuffer(1, 1, context.sampleRate)
+        : undefined;
+      let lastCue: ReadingCue | undefined;
+      for (const passage of passages) {
         signal.throwIfAborted();
-        for await (const pcm of tts.stream(passage, {
+        for await (const pcm of tts.stream(passage.text, {
           voice,
           temperature: 0.3,
           signal,
@@ -120,6 +137,18 @@ export function narrate(
           source.connect(context.destination);
           end = Math.max(context.currentTime + (started ? 0 : 0.15), end);
           source.start(end);
+          const cue = passage.cue;
+          if (cue && cue !== lastCue && markerBuffer && onCue) {
+            lastCue = cue;
+            const marker = context.createBufferSource();
+            marker.buffer = markerBuffer;
+            marker.connect(context.destination);
+            marker.onended = () => {
+              marker.disconnect();
+              if (!signal.aborted && active === controller) onCue(cue);
+            };
+            marker.start(end);
+          }
           end += buffer.duration;
           if (!started) {
             started = true;

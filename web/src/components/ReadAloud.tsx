@@ -14,6 +14,8 @@ import {
   type NarrationVoice,
 } from "@/src/lib/narration/voices";
 
+import type { ReadingCue, ReadingText } from "@/src/lib/narration/text";
+
 const preference = "pear.readAloud.voice";
 function listenerVoice(): NarrationVoice {
   try {
@@ -28,8 +30,10 @@ function listenerVoice(): NarrationVoice {
 export function ReadAloud({
   getText,
   preferredVoice,
+  onCue,
 }: {
-  getText: () => string | Promise<string>;
+  getText: () => ReadingText | Promise<ReadingText>;
+  onCue?: (cue: ReadingCue | null) => void;
   preferredVoice?: string | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -44,8 +48,9 @@ export function ReadAloud({
       const current = session.current;
       session.current = null;
       current?.stop();
+      onCue?.(null);
     },
-    [],
+    [onCue],
   );
   useEffect(() => {
     session.current?.stop();
@@ -67,12 +72,14 @@ export function ReadAloud({
           setMessage(detail ?? "");
         },
         allowDownload,
+        onCue,
       );
       session.current = current;
       current.signal.addEventListener(
         "abort",
         () => {
           if (session.current !== current) return;
+          onCue?.(null);
           session.current = null;
           setState("idle");
           setMessage("");
@@ -85,6 +92,7 @@ export function ReadAloud({
         if (!current.signal.aborted && session.current === current) throw err;
       } finally {
         if (session.current === current) {
+          onCue?.(null);
           session.current = null;
           setState("idle");
         }
@@ -104,7 +112,11 @@ export function ReadAloud({
   const button =
     "rounded px-2 py-1 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800";
   return (
-    <div className="flex flex-wrap items-center gap-1 text-neutral-600 dark:text-neutral-300">
+    <div
+      aria-label={open ? "Read-aloud controls" : undefined}
+      role={open ? "group" : undefined}
+      className={`flex flex-wrap items-center gap-1 text-neutral-600 dark:text-neutral-300 ${onCue && open ? "sticky top-0 z-20 mb-2 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 shadow-sm dark:border-neutral-700 dark:bg-neutral-900" : ""}`}
+    >
       <button
         type="button"
         className={button}

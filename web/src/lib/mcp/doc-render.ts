@@ -129,6 +129,7 @@ function indentLines(text: string, depth: number): string {
 type ListKind = "bullet" | "numbered";
 
 interface Rendered {
+  id: number;
   text: string;
   /** Set for list items (and anything nested inside one) — see `glue`. */
   listKind: ListKind | null;
@@ -158,7 +159,11 @@ function listKindOf(type: string): ListKind | null {
  * Render a page body. Returns `undefined` when `nodes` has no live root
  * (i.e. the page is not a ComponentTree page).
  */
-export function renderDocTree(nodes: DocNode[], textOf: (id: number) => string): string | undefined {
+export function renderDocTree(
+  nodes: DocNode[],
+  textOf: (id: number) => string,
+  onBlock?: (id: number, markdown: string) => void,
+): string | undefined {
   const root = findDocRoot(nodes);
   if (!root) return undefined;
   const byParent = childrenIndex(nodes);
@@ -178,7 +183,7 @@ export function renderDocTree(nodes: DocNode[], textOf: (id: number) => string):
     const type = node.componentType;
     const props = parseProps(node.props);
 
-    const plain = (text: string): Rendered => ({ text: indentLines(text, depth), listKind: null, depth });
+    const plain = (text: string): Rendered => ({ id: node.id, text: indentLines(text, depth), listKind: null, depth });
 
     if (type === "PropertyReference") return [plain(textOf(node.id) || "[Property reference: unavailable]")];
 
@@ -204,7 +209,7 @@ export function renderDocTree(nodes: DocNode[], textOf: (id: number) => string):
           line = text;
       }
       const kind = listKindOf(type);
-      const self: Rendered = { text: indentLines(line, depth), listKind: kind, depth };
+      const self: Rendered = { id: node.id, text: indentLines(line, depth), listKind: kind, depth };
       if (kind) {
         // Anything nested under a list item is part of that item: indented
         // one level and glued to it as list continuation.
@@ -244,6 +249,7 @@ export function renderDocTree(nodes: DocNode[], textOf: (id: number) => string):
   let out = "";
   for (let i = 0; i < blocks.length; i++) {
     if (i > 0) out += glue(blocks[i - 1], blocks[i]);
+    onBlock?.(blocks[i].id, blocks[i].text);
     out += blocks[i].text;
   }
   return out;

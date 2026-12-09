@@ -30,6 +30,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
   const [layout, onLayoutChange] = usePageCompositionLayout(idbNamespace, page.id);
   const router = useRouter();
   const { slug } = useParams<{ slug?: string }>() ?? {};
+  const editorRef = useRef<HTMLDivElement>(null);
   const content = useLegacyPageContent(page);
   const updateTitle = useUpdatePageTitle();
   const deletePage = useDeletePage();
@@ -91,7 +92,6 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
             }}
             placeholder="Untitled"
           />
-          <PageReadAloud page={page} parentPage={parentPage} />
           <button
             onClick={() => {
               onClose();
@@ -144,6 +144,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
 
         <div className="flex-1 flex flex-row min-h-0 overflow-hidden">
           <div className={`min-w-0 flex-1 overflow-y-auto md:block ${historyOpen ? "hidden" : ""}`}>
+            <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} />
             {/* Properties panel */}
             {properties.length > 0 && (
               <div className="px-6 pt-3 pb-2 border-b border-neutral-100 dark:border-neutral-800">
@@ -152,7 +153,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
             )}
 
             {/* Editor */}
-            <div className="px-4 md:px-6 py-4">
+            <div ref={editorRef} className="px-4 md:px-6 py-4">
               <PageEditorSurface
                 page={page}
                 layout={layout}

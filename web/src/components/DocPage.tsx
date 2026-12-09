@@ -42,6 +42,7 @@ export function DocPage({ page }: DocPageProps) {
   const deletePage = useDeletePageSubtree();
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const editorRef = useRef<HTMLDivElement>(null);
   const content = useLegacyPageContent(page);
 
   const [allPages] = useTable(tables.page);
@@ -124,7 +125,6 @@ export function DocPage({ page }: DocPageProps) {
               placeholder="Untitled"
             />
           </div>
-          <PageReadAloud page={page} parentPage={parentPage} />
           <button
             onClick={() => aiPanel.togglePanelForPage(page.id)}
             title="AI jobs"
@@ -183,20 +183,23 @@ export function DocPage({ page }: DocPageProps) {
             ]}
           />
         </div>
+        <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} />
         {parentIsDatabase && parentPage && <RowProperties pageId={page.id} databaseId={parentPage.id} />}
         {/*
           BlockNote pages lazy-migrate to ComponentTree on first open
           (`PageEditorSurface`). Batch sweep: `pnpm --filter web migrate-blocknote`.
         */}
-        <PageEditorSurface
-          page={page}
-          layout={layout}
-          onLayoutChange={onLayoutChange}
-          content={content}
-          onOpenThread={(conversationId) =>
-            aiPanel.openPanel({ pageId: page.id, conversationId })
-          }
-        />
+        <div ref={editorRef}>
+          <PageEditorSurface
+            page={page}
+            layout={layout}
+            onLayoutChange={onLayoutChange}
+            content={content}
+            onOpenThread={(conversationId) =>
+              aiPanel.openPanel({ pageId: page.id, conversationId })
+            }
+          />
+        </div>
       </div>
       </div>
       {historyOpen && (

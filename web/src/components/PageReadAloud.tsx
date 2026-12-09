@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState, type RefObject } from "react";
 import { useSpacetimeDB } from "spacetimedb/react";
 import { useAiUserProfiles } from "@/src/hooks/useAiUsers";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -7,16 +8,25 @@ import { useWorkspace } from "@/src/providers/WorkspaceProvider";
 import { resolveWorkspaceWsUri } from "@/src/lib/workspaceConnections";
 import { HttpStdbTransport } from "@/src/lib/api-endpoint/http-transport";
 import { readComponentTreeDoc } from "@/src/lib/mcp/component-tree";
-import { spokenText } from "@/src/lib/narration/text";
+import { pagePassages, type ReadingCue } from "@/src/lib/narration/text";
+import { highlightParagraph } from "@/src/lib/narration/highlight";
+import "./reader-highlight.css";
 import { ReadAloud } from "./ReadAloud";
 
 export function PageReadAloud({
   page,
   parentPage,
+  editorRef,
 }: {
   page: PageRow;
   parentPage?: PageRow;
+  editorRef: RefObject<HTMLDivElement | null>;
 }) {
+  const [cue, setCue] = useState<ReadingCue | null>(null);
+  useEffect(() => {
+    if (cue && editorRef.current)
+      return highlightParagraph(editorRef.current, cue);
+  }, [cue, editorRef, page.id]);
   const { activeWorkspace } = useWorkspace();
   const { getConnection } = useSpacetimeDB();
   const { profiles } = useAiUserProfiles();
@@ -46,13 +56,17 @@ export function PageReadAloud({
       dbName: activeWorkspace.dbName,
       token,
     });
-    const body = await readComponentTreeDoc(transport, Number(page.id));
-    return spokenText(body ?? "", show);
+    const blocks: { id: number; markdown: string }[] = [];
+    await readComponentTreeDoc(transport, Number(page.id), (id, markdown) =>
+      blocks.push({ id, markdown }),
+    );
+    return pagePassages(blocks, show);
   }
   return (
     <ReadAloud
       key={String(page.id)}
       getText={getText}
+      onCue={setCue}
       preferredVoice={narrator?.narrationVoice}
     />
   );
