@@ -1,4 +1,5 @@
-import type { PhononTTS, LoadProgress } from "phonon-tts";
+import type { PhononTTS } from "phonon-tts";
+import { setDownloadPercent, updateDownloadProgress } from "./download";
 import { narrationPassages } from "./text";
 import { narrationVoices, type NarrationVoice } from "./voices";
 
@@ -24,10 +25,23 @@ const model = {
 let loaded: Promise<PhononTTS> | undefined;
 let active: AbortController | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
-let progress: ((p: LoadProgress) => void) | undefined;
+export class ModelDownloadRequired extends Error {}
 
-function engine() {
+// Match the checkpoint entry used by the pinned phonon-tts runtime. Only inspect
+// the response headers here. Reading its body would allocate another 207 MiB.
+async function modelCached() {
+  try {
+    return !!(await caches.match(model.weights.q8, {
+      cacheName: "phonon-tts-v1",
+    }));
+  } catch {
+    return false;
+  }
+}
+
+function engine(startingDownload: boolean) {
   if (!loaded) {
+    if (startingDownload) setDownloadPercent(0);
     loaded = (async () => {
       const runtime: typeof import("phonon-tts") = await import(
         /* webpackIgnore: true */ /* turbopackIgnore: true */ runtimeUrl
@@ -38,9 +52,9 @@ function engine() {
         quant: "q8",
         device: "cpu",
         threads: 1,
-        onProgress: (update) => progress?.(update),
+        onProgress: updateDownloadProgress,
       });
-    })();
+    })().finally(() => setDownloadPercent(null));
     const attempt = loaded;
     void attempt.catch(() => {
       if (loaded === attempt) loaded = undefined;
@@ -55,6 +69,7 @@ export function narrate(
   getText: () => string | Promise<string>,
   voice: NarrationVoice,
   update: (state: PlayerState, detail?: string) => void,
+  allowDownload = false,
 ) {
   active?.abort();
   clearTimeout(idle);
@@ -68,20 +83,17 @@ export function narrate(
   };
   signal.addEventListener("abort", close, { once: true });
   update("loading", "Preparing voice…");
-  progress = (p) => {
-    if (p.file === "weights" && !p.cached)
-      update(
-        "loading",
-        `Loading voice model · ${Math.round(p.loaded / 1048576)} MiB`,
-      );
-  };
   const done = (async () => {
     try {
       await resumed;
       const text = (await getText()).trim();
       if (!text) throw new Error("There is no text to read on this page.");
       signal.throwIfAborted();
-      const tts = await engine();
+      const needsDownload = !loaded && !(await modelCached());
+      signal.throwIfAborted();
+      if (!loaded && needsDownload && !allowDownload)
+        throw new ModelDownloadRequired();
+      const tts = await engine(needsDownload);
       signal.throwIfAborted();
       let end = context.currentTime;
       let started = false;
@@ -111,7 +123,6 @@ export function narrate(
           end += buffer.duration;
           if (!started) {
             started = true;
-            progress = undefined;
             update("playing");
           }
         }
@@ -126,7 +137,6 @@ export function narrate(
       close();
       if (active === controller) {
         active = undefined;
-        progress = undefined;
         idle = setTimeout(() => {
           const previous = loaded;
           loaded = undefined;
