@@ -1,6 +1,8 @@
 "use client";
 
 import "@eclosion-tech/chat/styles.css";
+import { ReadAloud } from "../ReadAloud";
+import { spokenText } from "@/src/lib/narration/text";
 
 import { useCallback, useMemo, useState } from "react";
 import { useSpacetimeDB } from "spacetimedb/react";
@@ -143,6 +145,7 @@ function MessageAuthorHeader() {
   const meta = useAuiState(
     (s) => s.message.metadata?.custom as unknown as PearMessageMeta | undefined,
   );
+  const text = useAuiState(s => s.message.content.filter(part => part.type === "text").map(part => part.text).join("\n"));
   if (!meta) return null;
   const name = meta.isSystem
     ? "System"
@@ -164,6 +167,7 @@ function MessageAuthorHeader() {
           AI
         </span>
       ) : null}
+      {meta.isAi && text.trim() && <ReadAloud getText={() => spokenText(text)} preferredVoice={meta.narrationVoice} />}
     </div>
   );
 }
@@ -216,6 +220,7 @@ export function EclosionChatThread({
       myIdentityHex: identity?.toHexString(),
       aiIdentityHexes: new Set(profiles.map((p) => p.identity.toHexString())),
       displayNames,
+      narrationVoices: new Map(profiles.map(p => [p.identity.toHexString(), p.narrationVoice])),
       attachmentsByMessage,
     };
   }, [identity, profiles, users, attachments]);

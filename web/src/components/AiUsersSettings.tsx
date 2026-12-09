@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { settingsHref } from "@/src/lib/settingsNavigation";
 import { useRouter } from "next/navigation";
-import { useTable, useSpacetimeDB } from "spacetimedb/react";
+import { reducers } from "@/src/module_bindings";
+import { hostSetNarrationVoice } from "@/src/lib/aiUserApi";
+import { narrationVoices, voiceName } from "@/src/lib/narration/voices";
+import { useReducer, useTable, useSpacetimeDB } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
 import {
   useAiUserProfiles,
@@ -345,6 +348,9 @@ function AiUserRowEditor({
   mergeTargets: Array<{ aiUserId: bigint; displayName: string }>;
 }) {
   const router = useRouter();
+  const setVoice = useReducer(reducers.setAiUserNarrationVoice);
+  const [voice, setVoiceDraft] = useState(profile.narrationVoice ?? "");
+  useEffect(() => { setVoiceDraft(profile.narrationVoice ?? ""); }, [profile.aiUserId, profile.narrationVoice]);
   const patchProfile = usePatchAiUserProfileSettings();
   const updateSystemPrompt = useUpdateAiUserSystemPrompt();
   const setSerperApiKey = useSetAiUserSerperApiKey();
@@ -460,6 +466,10 @@ function AiUserRowEditor({
     setApiKeyMsg(null);
     setBusy(true);
     try {
+      if (voice !== (profile.narrationVoice ?? "")) {
+        if (hostDelegated) await hostSetNarrationVoice(profile.aiUserId, voice);
+        else await setVoice({ aiUserId: profile.aiUserId, voice });
+      }
       const nameChanged = name !== profile.displayName;
       const promptChanged = prompt !== optionStringFromRow(profile.systemPrompt);
       const modelChanged = modelName !== profile.modelName;
@@ -615,6 +625,13 @@ function AiUserRowEditor({
 
       {open && (
       <div className="space-y-4 pb-4 pl-6">
+        <label className="block text-xs font-medium">
+          Narration voice
+          <select className="mt-1 block rounded border bg-transparent px-2 py-1" value={voice} onChange={e => setVoiceDraft(e.target.value)}>
+            <option value="">Listener’s default</option>
+            {narrationVoices.map(v => <option key={v} value={v}>{voiceName(v)}</option>)}
+          </select>
+        </label>
         <div>
           <label
             htmlFor={`ai-user-name-${profile.aiUserId.toString()}`}

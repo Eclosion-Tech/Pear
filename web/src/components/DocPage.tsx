@@ -8,6 +8,7 @@ import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
 import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
 import { EmojiPicker } from "./EmojiPicker";
+import { PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
 import { PageMoreMenu } from "./PageMoreMenu";
 import { PageAccessMenu } from "./PageAccessMenu";
@@ -123,6 +124,7 @@ export function DocPage({ page }: DocPageProps) {
               placeholder="Untitled"
             />
           </div>
+          <PageReadAloud page={page} parentPage={parentPage} />
           <button
             onClick={() => aiPanel.togglePanelForPage(page.id)}
             title="AI jobs"

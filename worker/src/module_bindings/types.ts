@@ -140,6 +140,7 @@ export const AiUserProfile = __t.object("AiUserProfile", {
   updatedAt: __t.timestamp(),
   systemPrompt: __t.option(__t.string()),
   inferenceBackendJson: __t.option(__t.string()),
+  narrationVoice: __t.option(__t.string()),
 });
 export type AiUserProfile = __Infer<typeof AiUserProfile>;
 

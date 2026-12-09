@@ -1,5 +1,8 @@
 "use client";
 
+import { ReadAloud } from "./ReadAloud";
+import { spokenText } from "@/src/lib/narration/text";
+
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -1817,6 +1820,9 @@ function ConversationThread({
                     feedback={feedbackByMessage.get(msg.id)}
                   />
                 )}
+                {senderIdentity && !isHuman && msg.content && <ReadAloud
+                  preferredVoice={aiProfileByHex.get(senderIdentity.toHexString())?.narrationVoice}
+                  getText={() => spokenText(msg.content)} />}
                 {msg.jobId != null && jobsById.has(msg.jobId) && (
                   <InlineJobCard job={jobsById.get(msg.jobId)!} />
                 )}

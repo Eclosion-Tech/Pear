@@ -243,6 +243,7 @@ import SendUserMessageReducer from "./send_user_message_reducer";
 import SetAiUserApiKeyReducer from "./set_ai_user_api_key_reducer";
 import SetAiUserInferenceBackendReducer from "./set_ai_user_inference_backend_reducer";
 import SetAiUserModelReducer from "./set_ai_user_model_reducer";
+import SetAiUserNarrationVoiceReducer from "./set_ai_user_narration_voice_reducer";
 import SetAiUserRoutineEnabledReducer from "./set_ai_user_routine_enabled_reducer";
 import SetAiUserSerperApiKeyReducer from "./set_ai_user_serper_api_key_reducer";
 import SetAiUserToolSecretsJsonReducer from "./set_ai_user_tool_secrets_json_reducer";
@@ -1774,6 +1775,7 @@ const reducersSchema = __reducers(
   __reducerSchema("set_ai_user_api_key", SetAiUserApiKeyReducer),
   __reducerSchema("set_ai_user_inference_backend", SetAiUserInferenceBackendReducer),
   __reducerSchema("set_ai_user_model", SetAiUserModelReducer),
+  __reducerSchema("set_ai_user_narration_voice", SetAiUserNarrationVoiceReducer),
   __reducerSchema("set_ai_user_routine_enabled", SetAiUserRoutineEnabledReducer),
   __reducerSchema("set_ai_user_serper_api_key", SetAiUserSerperApiKeyReducer),
   __reducerSchema("set_ai_user_tool_secrets_json", SetAiUserToolSecretsJsonReducer),

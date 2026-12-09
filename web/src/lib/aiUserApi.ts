@@ -275,6 +275,12 @@ export async function hostCreateAiUser(req: AiUserCreateRequest): Promise<{ aiUs
   return res.json();
 }
 
+export async function hostSetNarrationVoice(aiUserId: bigint, voice: string): Promise<void> {
+  await hostFetch(`/${aiUserId}/narration-voice`, {
+    method: "PATCH", body: JSON.stringify({ voice }),
+  });
+}
+
 export async function hostPatchProfile(
   aiUserId: bigint,
   patch: AiUserProfilePatch

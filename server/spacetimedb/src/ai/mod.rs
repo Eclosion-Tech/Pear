@@ -183,10 +183,11 @@ pub struct AiUserProfile {
     /// provider, model, optional cwd — but visible workspace-wide like the
     /// rest of the profile. Kept in sync by `set_ai_user_inference_backend`.
     ///
-    /// Must remain last for schema migration (STDB only allows additive
-    /// changes at the end of a struct).
     #[default(None::<String>)]
     pub inference_backend_json: Option<String>,
+    /// Preferred on-device narrator. Existing profiles use the listener's default.
+    #[default(None::<String>)]
+    pub narration_voice: Option<String>,
 }
 
 // ============================================================
@@ -304,6 +305,7 @@ pub fn create_ai_user(
         updated_at: ctx.timestamp,
         system_prompt: system_prompt_for_profile,
         inference_backend_json: None,
+        narration_voice: None,
     });
 
     log::info!(
@@ -311,6 +313,26 @@ pub fn create_ai_user(
         config.id,
         ai_user_identity
     );
+    Ok(())
+}
+
+/// Change just the narrator so simultaneous profile edits preserve each other.
+#[reducer]
+pub fn set_ai_user_narration_voice(
+    ctx: &ReducerContext,
+    ai_user_id: u64,
+    voice: String,
+) -> Result<(), String> {
+    let mut profile = ctx.db.ai_user_profile().ai_user_id().find(ai_user_id)
+        .ok_or("AI user not found")?;
+    require_creator_or_admin(ctx, profile.created_by, "manage this AI user")?;
+    profile.narration_voice = match voice.as_str() {
+        "" => None,
+        "george" | "mary" | "jane" | "fantine" | "eponine" | "azelma" | "javert" | "marius" => Some(voice),
+        _ => return Err("Unknown narration voice".into()),
+    };
+    profile.updated_at = ctx.timestamp;
+    ctx.db.ai_user_profile().ai_user_id().update(profile);
     Ok(())
 }
 

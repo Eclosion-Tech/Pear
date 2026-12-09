@@ -4,6 +4,7 @@ import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
+import { PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
 import { useUpdatePageTitle, useDeletePage } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -90,6 +91,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
             }}
             placeholder="Untitled"
           />
+          <PageReadAloud page={page} parentPage={parentPage} />
           <button
             onClick={() => {
               onClose();
