@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { calendarItem, importWindow, timedItem } from "./google.js";
+
+const window = importWindow(new Date("2026-03-08T12:00Z"));
+test("all-day dates are zone-neutral and the end date is exclusive", () => {
+  const item = calendarItem(
+    { id: "trip", start: { date: "2026-03-07" }, end: { date: "2026-03-10" } },
+    "Pacific/Honolulu",
+    window,
+  );
+  assert.equal(item.start, Date.parse("2026-03-07"));
+  assert.equal(item.end, Date.parse("2026-03-09"));
+  assert.equal(item.time, "All day");
+});
+test("time and day are projected in the calendar zone across daylight saving time", () => {
+  const item = calendarItem(
+    {
+      id: "late",
+      start: { dateTime: "2026-03-08T04:30:00Z" },
+      end: { dateTime: "2026-03-08T07:30:00Z" },
+    },
+    "America/New_York",
+    window,
+  );
+  assert.equal(item.start, Date.parse("2026-03-07"));
+  assert.equal(item.end, Date.parse("2026-03-08"));
+  assert.match(item.time, /23:30.*03:30/);
+});
+test("midnight end and out-of-window moves do not leave a stray day", () => {
+  const event = {
+    id: "late",
+    start: { dateTime: "2026-03-08T04:30Z" },
+    end: { dateTime: "2026-03-08T05:00Z" },
+  };
+  const item = calendarItem(event, "America/New_York", window);
+  assert.equal(item.start, item.end);
+  assert(
+    calendarItem(event, "UTC", importWindow(new Date("2027-12-10"))).removed,
+  );
+  assert(
+    calendarItem({ id: "late", status: "cancelled" }, "UTC", window).removed,
+  );
+});
+
+test("shared recurring invitations match between accounts with different event IDs and equivalent time offsets", () => {
+  const base = {
+    id: "original",
+    iCalUID: "series@example.test",
+    start: { dateTime: "2026-03-10T12:00:00Z" },
+    end: { dateTime: "2026-03-10T13:00:00Z" },
+  };
+  const identity = (id: string, start: string) =>
+    timedItem(
+      { ...base, id, originalStartTime: { dateTime: start } },
+      "UTC",
+      window,
+    ).occurrence_key;
+  assert.equal(
+    identity("one", "2026-03-10T12:00:00Z"),
+    identity("two", "2026-03-10T08:00:00-04:00"),
+  );
+  assert.notEqual(
+    identity("one", "2026-03-10T12:00:00Z"),
+    identity("two", "2026-03-11T12:00:00Z"),
+  );
+});

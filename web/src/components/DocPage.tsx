@@ -20,7 +20,7 @@ import { clearIdbCache, clearIdbCacheForPage } from "@/src/lib/spacetime";
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
 import { pageAncestors } from "@/src/hooks/usePages";
 import { useWorkspaceAiPanel } from "@/src/components/WorkspaceShell";
-import { usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
+import { usePageWidth, usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
 
 import { trackPageScroll } from "@/src/lib/pageScrollRestoration";
 
@@ -42,6 +42,7 @@ export function DocPage({ page }: DocPageProps) {
   const deletePage = useDeletePageSubtree();
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [width, setWidth] = usePageWidth(idbNamespace, page.id);
   const editorRef = useRef<HTMLDivElement>(null);
   const content = useLegacyPageContent(page);
 
@@ -91,7 +92,7 @@ export function DocPage({ page }: DocPageProps) {
         data-pear-page-scroll={String(page.id)}
         className={`min-w-0 flex-1 flex-col overflow-y-auto lg:flex ${historyOpen ? "hidden" : "flex"}`}
       >
-      <div className="max-w-3xl mx-auto w-full px-4 pt-4 md:px-8 md:pt-16 pb-24 flex-1">
+      <div className={`mx-auto w-full min-w-0 flex-1 px-4 pt-4 pb-24 md:pt-16 ${width === "full" ? "md:pl-24 md:pr-8 md:[&>[data-undo-surface]>.pulp-composition>.pulp-composition-editor]:-ml-20" : "max-w-3xl md:px-8"}`}>
         <Breadcrumb ancestors={ancestors} currentTitle={title} />
         <div className="flex flex-wrap items-center gap-1 mb-4 md:flex-nowrap md:gap-3 md:mb-6">
           <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:flex-1 md:gap-3">
@@ -156,6 +157,8 @@ export function DocPage({ page }: DocPageProps) {
           </button>
           <PageAccessMenu key={String(page.id)} pageId={page.id} />
           <PageMoreMenu
+            fullWidth={width === "full"}
+            onToggleFullWidth={() => setWidth(width === "full" ? "standard" : "full")}
             compositionLayout={{ layout, onLayoutChange }}
             items={[
               {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useTable } from "spacetimedb/react";
+import { useScopedTable } from "@/src/hooks/useScopedTable";
 import { tables } from "@/src/module_bindings";
 import type { ComponentTypeDefinition } from "@/src/module_bindings/types";
 import {
@@ -12,6 +12,7 @@ import {
   type QueryResolver,
   type RepeaterRow,
 } from "@eclosion-tech/pulp";
+import { SidebarTreeContext, type SidebarTreeState } from "./SidebarPageLink";
 import { usePagesQueryResolver } from "@/src/lib/repeater/pagesResolver";
 import { measureDelivery, recordMount } from "@/src/lib/repeater/paintMetrics";
 
@@ -110,9 +111,23 @@ function buildStoredTree(defs: Map<string, ComponentTypeDefinition>, loading: bo
   };
 }
 
-export function RepeaterSidebarTree() {
-  const [defRows, defsReady] = useTable(tables.component_type_definition);
-  const baseResolver = usePagesQueryResolver();
+export function RepeaterSidebarTree(props: SidebarTreeState) {
+  const { rows: defRows, ready: defsReady } = useScopedTable<ComponentTypeDefinition>(tables.component_type_definition, "SELECT * FROM component_type_definition", () => true);
+  const { pagesById, expandedIds, childrenByParent } = props;
+  const visiblePages = useMemo(() => {
+    const visible = [];
+    const parents = [...pagesById.values()].filter(p => p.parentId == null || !pagesById.has(p.parentId));
+    // The resolver sorts siblings. Skip whole closed branches before materializing links.
+    while (parents.length) {
+      const page = parents.pop()!;
+      visible.push(page);
+      if (expandedIds.has(String(page.id))) {
+        for (const child of childrenByParent.get(page.id) ?? []) parents.push(child);
+      }
+    }
+    return visible;
+  }, [pagesById, childrenByParent, expandedIds]);
+  const baseResolver = usePagesQueryResolver(visiblePages);
 
   useEffect(() => {
     // Counted so the "no remount storms" clause of the bar is observable
@@ -159,11 +174,9 @@ export function RepeaterSidebarTree() {
 
   return (
     <div data-repeater-sidebar="">
-      <div className="mb-2 rounded border border-dashed border-amber-300 dark:border-amber-700 px-2 py-1 text-[10px] leading-tight text-amber-700 dark:text-amber-300">
-        Repeater sidebar (M3 benchmark) — navigate only. Drag, rename, and
-        multi-select need M5.
-      </div>
-      <BlockView tree={tree} config={config} />
+      <SidebarTreeContext.Provider value={props}>
+        <BlockView tree={tree} config={config} />
+      </SidebarTreeContext.Provider>
     </div>
   );
 }

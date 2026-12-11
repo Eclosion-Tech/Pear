@@ -21,6 +21,7 @@ import { NotionImportPanel } from "@/src/components/NotionImportPanel";
 import { StorageUsagePanel } from "@/src/components/StorageUsagePanel";
 import { AutomationsSettings } from "@/src/components/AutomationsSettings";
 import { WorkspaceHealthSettings } from "@/src/components/WorkspaceHealthSettings";
+import { GoogleCalendarSettings } from "@/src/components/GoogleCalendarSettings";
 import { MailSettings } from "@/src/components/MailSettings";
 
 type Props = { workspacePath: string; showHealth?: boolean };
@@ -90,6 +91,7 @@ function SettingsLayout({ workspacePath, showHealth = false }: Props) {
           {section === "storage" && <StorageUsagePanel />}
           {section === "imports" && <NotionImportPanel />}
           {section === "health" && <WorkspaceHealthSettings />}
+          {section === "calendar" && <GoogleCalendarSettings workspacePath={workspacePath} />}
           {section === "mail" && <MailSettings pageBasePath={workspacePath} />}
           {section === "extensions" && <ExtensionsSettings />}
           {section === "api" && <ApiEndpointsSettings />}

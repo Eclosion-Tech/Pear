@@ -1,8 +1,7 @@
 "use client";
 
-import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
 import { PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
@@ -18,18 +17,22 @@ import { PagePropertiesPanel } from "./PagePropertiesPanel";
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
 import { usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
 
+import type {CalendarCopy} from "./TrellisCalendarView";
+
 interface RowDetailModalProps {
+  copies?:CalendarCopy[];
+  onChooseCopy?:(row:PageRow)=>void;
   page: PageRow;
   /** The parent database page — used to look up schema + properties. */
   parentPage: PageRow;
   onClose: () => void;
+  onExpand: () => void;
+  focusTitleOnOpen?: boolean;
 }
 
-export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProps) {
+export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, onChooseCopy, focusTitleOnOpen }: RowDetailModalProps) {
   const { idbNamespace } = useWorkspace();
   const [layout, onLayoutChange] = usePageCompositionLayout(idbNamespace, page.id);
-  const router = useRouter();
-  const { slug } = useParams<{ slug?: string }>() ?? {};
   const editorRef = useRef<HTMLDivElement>(null);
   const content = useLegacyPageContent(page);
   const updateTitle = useUpdatePageTitle();
@@ -69,23 +72,35 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
   const { schema } = useDatabaseSchema(parentPage.id);
   const properties = usePropertyDefinitions(schema?.id ?? BigInt(0));
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={page.title || "Untitled row"}
         className={`relative bg-white dark:bg-neutral-900 h-dvh md:h-auto md:rounded-xl shadow-2xl md:max-h-[85vh] flex flex-col overflow-hidden border border-neutral-200 dark:border-neutral-700 transition-all ${
           historyOpen ? "w-full max-w-4xl" : "w-full max-w-3xl"
         }`}
       >
+        {copies && copies.length>1 && <label className="flex items-center gap-2 border-b px-6 py-2 text-sm dark:border-neutral-700">
+          Calendar copy <select aria-label="Calendar copy" value={String(page.id)} onChange={e=>{const selected=copies.find(c=>String(c.row.id)===e.target.value);if(selected)onChooseCopy?.(selected.row);}}>
+            {copies.map(c=><option value={String(c.row.id)} key={String(c.row.id)}>{c.label}</option>)}
+          </select></label>}
         {/* Title bar */}
         <div className="flex items-center flex-wrap gap-1 px-3 pt-2 pb-2 md:flex-nowrap md:gap-3 md:px-6 md:pt-5 md:pb-3 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-11 max-md:[&>button]:grid max-md:[&>button]:place-items-center border-b border-neutral-200 dark:border-neutral-800">
           <input
             className="w-full min-w-0 md:flex-1 bg-transparent text-xl font-semibold text-neutral-900 dark:text-white outline-none placeholder:text-neutral-400 dark:placeholder:text-neutral-600"
+            aria-label="Row name"
+            autoFocus={focusTitleOnOpen}
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
-            onFocus={() => { titleFocusedRef.current = true; }}
+            onFocus={(event) => {
+              titleFocusedRef.current = true;
+              if (focusTitleOnOpen) event.currentTarget.select();
+            }}
             onBlur={() => {
               titleFocusedRef.current = false;
               setTitle(page.title);
@@ -93,10 +108,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
             placeholder="Untitled"
           />
           <button
-            onClick={() => {
-              onClose();
-              router.push(blockReferenceHref({ surfaceId: page.id }, slug));
-            }}
+            onClick={() => { onClose(); onExpand(); }}
             title="Open in full page"
             className="shrink-0 text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors"
             aria-label="Open in full page"
@@ -178,6 +190,7 @@ export function RowDetailModal({ page, parentPage, onClose }: RowDetailModalProp
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

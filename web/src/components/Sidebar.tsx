@@ -15,6 +15,7 @@ import {
   useUpdatePageIcon,
 } from "@/src/hooks/usePages";
 import { useCurrentUser } from "@/src/hooks/useUser";
+import { NewWorkspacePage } from "./CalendarViewPages";
 import { SettingsPopover } from "@/src/components/SettingsPopover";
 import { ContextMenu, type ContextMenuItem } from "@/src/components/ContextMenu";
 import { QuickSwitcher } from "@/src/components/QuickSwitcher";
@@ -293,6 +294,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
 
   const { pages, isReady } = usePages();
   const navPages = useMemo(() => filterNavVisiblePages(pages), [pages]);
+  const pagesById = useMemo(() => new Map(navPages.map(p => [p.id, p])), [navPages]);
   const { pages: deletedPages } = useDeletedPages();
   const createPage = useCreatePage();
   const deleteSelectedPages = useDeleteSelectedPages();
@@ -354,6 +356,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   }, [measuring]);
 
   const updatePageIcon = useUpdatePageIcon();
+  const [newPageOpen, setNewPageOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [pendingNav, setPendingNav] = useState<Set<bigint> | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -404,35 +407,22 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   }, []);
   const draggingIdRef = useRef<bigint | null>(null);
 
-  // Keep a stable ref to pages so the auto-expand effect can read the latest
-  // value without listing `pages` as a dependency (pages is a new array
-  // reference every render due to .filter(), which would cause the effect to
-  // run on every render and could hit React's max update depth).
-  const pagesRef = useRef(pages);
-  pagesRef.current = pages;
-
-  // Auto-expand ancestor nodes when navigating to a nested page.
-  // Only re-runs when activeId changes (navigation), not on every pages update.
-  useEffect(() => {
-    if (!activeId) return;
-    const allPages = pagesRef.current;
-    const active = allPages.find((p) => String(p.id) === activeId);
-    if (!active?.parentId) return;
-
-    const toExpand: string[] = [];
-    let cur: PageRow | undefined = active;
-    while (cur?.parentId) {
-      toExpand.push(String(cur.parentId));
-      cur = allPages.find((p) => p.id === cur!.parentId);
+  // Wait for the ancestry on deep links. Editing or syncing a sibling should
+  // never re-open a branch the user just closed.
+  const ancestorKey = useMemo(() => {
+    let parent = activeId && /^\d+$/.test(activeId) ? pagesById.get(BigInt(activeId))?.parentId : undefined;
+    const path = new Set<string>();
+    while (parent != null && !path.has(String(parent))) {
+      path.add(String(parent));
+      parent = pagesById.get(parent)?.parentId;
     }
-
-    setExpandedIds((prev) => {
-      if (toExpand.every((id) => prev.has(id))) return prev; // bail out — nothing new
-      const next = new Set(prev);
-      toExpand.forEach((id) => next.add(id));
-      return next;
-    });
-  }, [activeId]); // ← pages intentionally omitted; read via ref above
+    return [...path].join(",");
+  }, [activeId, pagesById]);
+  useEffect(() => {
+    if (!ancestorKey) return;
+    const ids = ancestorKey.split(",");
+    setExpandedIds(previous => ids.every(id => previous.has(id)) ? previous : new Set([...previous, ...ids]));
+  }, [activeId, ancestorKey]);
 
   // Navigate to newly created page
   useEffect(() => {
@@ -660,6 +650,18 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     setDropTarget(null);
   }
 
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  useEffect(() => {
+    try { setDesktopCollapsed(localStorage.getItem("pear:sidebar-collapsed") === "1"); }
+    catch { /* Browser storage may be unavailable. */ }
+  }, []);
+  function toggleDesktopSidebar() {
+    const next = !desktopCollapsed;
+    setDesktopCollapsed(next);
+    try { localStorage.setItem("pear:sidebar-collapsed", next ? "1" : "0"); }
+    catch { /* The drawer still works for this session. */ }
+  }
+
   return (
     <>
     <aside
@@ -670,12 +672,12 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
           onNavigate();
         }
       }}
-      className={`min-h-0 w-full flex-1 flex-col bg-neutral-50 dark:bg-neutral-950 md:flex md:w-56 md:flex-none md:border-r md:border-neutral-200 dark:md:border-neutral-800 ${mobileOpen ? "flex" : "hidden"}`}
+      className={`min-h-0 w-full flex-1 flex-col bg-neutral-50 dark:bg-neutral-950 md:flex md:w-56 md:flex-none md:border-r md:border-neutral-200 dark:md:border-neutral-800 md:transition-[margin-left,visibility] md:duration-200 motion-reduce:transition-none ${desktopCollapsed ? "md:-ml-56 md:invisible" : ""} ${mobileOpen ? "flex" : "hidden"}`}
     >
       {bulkError && <p role="alert" className="px-3 text-sm text-red-600">{bulkError}</p>}
       {/* Header */}
       <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 md:pr-7">
           <span className="text-lg font-semibold text-neutral-900 dark:text-white tracking-tight">
             🍐 Pear
           </span>
@@ -718,7 +720,8 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
           // M3 flag — off by default. Renders the same page tree through the
           // repeater runtime so the two paths can be compared on one clock.
           // Navigate-only; see `sidebarFlag.ts` for why.
-          <RepeaterSidebarTree />
+          <RepeaterSidebarTree pagesById={pagesById} childrenByParent={childrenByParent} expandedIds={expandedIds}
+            activeId={activeId} toggleExpand={toggleExpand} onNavigate={onNavigate} />
         ) : roots.length === 0 && !isReady ? (
           <div className="px-2 py-1 text-xs text-neutral-400 dark:text-neutral-500">Loading…</div>
         ) : roots.length === 0 ? (
@@ -807,21 +810,14 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
         </div>
       )}
 
-      {/* New page buttons */}
-      <div className="grid grid-cols-2 gap-1 px-2 py-2 border-t border-neutral-200 dark:border-neutral-800 md:block md:space-y-1">
+      <div className="px-2 py-2 border-t border-neutral-200 dark:border-neutral-800">
         <button
-          onClick={() => handleNewPage(undefined, "Doc")}
+          onClick={() => setNewPageOpen(true)}
+          aria-haspopup="dialog"
           disabled={isCreating || !isActive}
           className="w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
         >
-          + New page
-        </button>
-        <button
-          onClick={() => handleNewPage(undefined, "Database")}
-          disabled={isCreating || !isActive}
-          className="w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
-        >
-          + New database
+          + New
         </button>
       </div>
 
@@ -847,6 +843,21 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       )}
 
     </aside>
+    <div className={`relative hidden shrink-0 md:block ${desktopCollapsed ? "w-8" : "w-0"}`}>
+      <button type="button" aria-controls="workspace-navigation" aria-expanded={!desktopCollapsed}
+        aria-label={desktopCollapsed ? "Show sidebar" : "Hide sidebar"}
+        title={desktopCollapsed ? "Show sidebar" : "Hide sidebar"}
+        onClick={toggleDesktopSidebar}
+        className={`absolute top-3 z-10 grid size-7 place-items-center rounded text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white ${desktopCollapsed ? "left-1" : "right-2"}`}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <rect x="1.75" y="3" width="16.5" height="14" rx="2" />
+          <path d="M7 3v14" />
+          <path d={desktopCollapsed ? "m11 7 3 3-3 3" : "m14 7-3 3 3 3"} />
+        </svg>
+      </button>
+    </div>
+    {newPageOpen && <NewWorkspacePage key={activeWorkspaceId} dismiss={() => setNewPageOpen(false)}
+      createPage={type => { void handleNewPage(undefined, type); }} />}
     <QuickSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} onNavigate={onNavigate} />
     </>
   );

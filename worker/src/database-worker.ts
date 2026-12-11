@@ -31,6 +31,7 @@ import { handleAiPrimitiveTask } from "./ai-primitive-task.js";
 import { StructuralSensorsScheduler } from "./structural-sensors.js";
 import { subscribeToAvailableTables } from "./subscriptions.js";
 import { NotionImportJobRunner } from "./notion/import-job-runner.js";
+import { CalendarRunner } from "./calendar/runner.js";
 import { MailMonitorRunner } from "./mail/runner.js";
 import type { ConnLike, ToolCallContext } from "./tools.js";
 import { probeMcpExtensions } from "./mcp-tool-executor.js";
@@ -198,6 +199,7 @@ export class DatabaseWorker {
   private readonly routingAdvisory: OrchaAdvisoryHook | undefined;
 
   private notionImportRunner: NotionImportJobRunner | null = null;
+  private calendarRunner: CalendarRunner | null = null;
   private mailMonitor: MailMonitorRunner | null = null;
 
   constructor(opts: DatabaseWorkerOptions) {
@@ -278,6 +280,10 @@ export class DatabaseWorker {
   start(): void {
     if (this.stopped) return;
     this.reconnectAttempt = 0;
+    if (this.token && !this.calendarRunner) {
+      this.calendarRunner = new CalendarRunner({ uri: this.uri, dbName: this.dbName, token: this.token });
+      this.calendarRunner.start();
+    }
     if (this.token && !this.mailMonitor) {
       this.mailMonitor = new MailMonitorRunner({ uri: this.uri, dbName: this.dbName, token: this.token },
         (id) => this.aiUserWorkers.get(id)?.getConnLike() ?? undefined);
@@ -343,6 +349,8 @@ export class DatabaseWorker {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.calendarRunner?.stop();
+    this.calendarRunner = null;
     this.mailMonitor?.stop();
     this.mailMonitor = null;
     this.clearReconnectTimer();

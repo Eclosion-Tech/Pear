@@ -47,6 +47,7 @@ export const settingsSections = [
     group: "Workspace",
     terms: "findings sensors",
   },
+  { id: "calendar", name: "Google Calendar", group: "Integrations", terms: "events dates agenda import sync" },
   {
     id: "mail",
     name: "Mail",
