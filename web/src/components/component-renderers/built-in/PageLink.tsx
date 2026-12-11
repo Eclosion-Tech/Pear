@@ -1,14 +1,16 @@
 "use client";
 
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
 } from "react";
+import { SidebarPageLink, SidebarTreeContext } from "../../SidebarPageLink";
 import { useRouter } from "next/navigation";
-import { usePulp, type BlockRendererProps } from "@eclosion-tech/pulp";
+import { isVirtualId, usePulp, type VirtualNode, type BlockRendererProps } from "@eclosion-tech/pulp";
 import {
   filterNavVisiblePages,
   useConnection,
@@ -36,7 +38,15 @@ type PageLinkProps = {
   createSubpage?: boolean;
 };
 
-export function PageLinkRenderer({ node }: BlockRendererProps) {
+export function PageLinkRenderer(props: BlockRendererProps) {
+  const sidebar = useContext(SidebarTreeContext);
+  if (sidebar && isVirtualId(props.node.id)) {
+    return <SidebarPageLink id={(props.node as VirtualNode).rowId} tree={sidebar} />;
+  }
+  return <DocumentPageLink {...props} />;
+}
+
+function DocumentPageLink({ node }: BlockRendererProps) {
   const props = useMemo<PageLinkProps>(() => safeParse(node.props), [node.props]);
   const router = useRouter();
   const { deleteBlock } = usePulp();

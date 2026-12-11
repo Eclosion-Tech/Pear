@@ -7,6 +7,8 @@ import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 
 interface PageMoreMenuProps {
   items: ContextMenuItem[];
+  fullWidth?: boolean;
+  onToggleFullWidth?: () => void;
   compositionLayout?: {
     layout: CompositionLayout;
     onLayoutChange: (layout: CompositionLayout) => void;
@@ -18,7 +20,7 @@ interface PageMoreMenuProps {
  * Used in page title bars as an explicit replacement for full-page right-click
  * traps — intentional click, never an accidental gesture.
  */
-export function PageMoreMenu({ items, compositionLayout }: PageMoreMenuProps) {
+export function PageMoreMenu({ items, compositionLayout, fullWidth, onToggleFullWidth }: PageMoreMenuProps) {
   const btnRef = useRef<HTMLButtonElement>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const focusOnOpen = useRef(false);
@@ -63,6 +65,24 @@ export function PageMoreMenu({ items, compositionLayout }: PageMoreMenuProps) {
             <div className="mx-1 mb-1 border-b border-neutral-200 px-2 pb-3 pt-2 dark:border-neutral-700">
               <div className="mb-2 text-xs font-medium text-neutral-500 dark:text-neutral-400">Page layout</div>
               <CompositionLayoutToggle {...compositionLayout} />
+              {onToggleFullWidth && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={fullWidth}
+                  onClick={() => {
+                    onToggleFullWidth();
+                    closeMenu();
+                    btnRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="mt-2 flex w-full items-center justify-between gap-4 rounded px-1 py-1.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-700"
+                >
+                  Full width
+                  <span aria-hidden="true" className={`flex h-4 w-7 items-center rounded-full px-0.5 ${fullWidth ? "justify-end bg-blue-600" : "bg-neutral-400 dark:bg-neutral-600"}`}>
+                    <span className="size-3 rounded-full bg-white" />
+                  </span>
+                </button>
+              )}
             </div>
           )}
         />

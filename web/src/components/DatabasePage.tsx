@@ -22,6 +22,8 @@ interface DatabasePageProps {
 
 export function DatabasePage({ page }: DatabasePageProps) {
   const { idbNamespace } = useWorkspace();
+  const databaseKey = `${idbNamespace}:${page.id}`;
+  const [scrollPane, setScrollPane] = useState<HTMLDivElement | null>(null);
   const aiPanel = useWorkspaceAiPanel();
   const router = useRouter();
   const updateTitle = useUpdatePageTitle();
@@ -137,8 +139,8 @@ export function DatabasePage({ page }: DatabasePageProps) {
         </div>
         <p className="text-xs text-neutral-400 dark:text-neutral-600 mt-1">Database</p>
       </div>
-      <div className={`min-h-0 min-w-0 flex-1 overflow-hidden px-2 md:block md:px-4 ${historyOpen ? "hidden" : ""}`}>
-        <GridView page={page} />
+      <div ref={setScrollPane} className={`min-h-0 min-w-0 flex-1 overflow-auto px-2 pb-8 md:block md:px-4 ${historyOpen ? "hidden" : ""}`}>
+        <GridView key={databaseKey} page={page} databaseKey={databaseKey} scrollPane={scrollPane} />
       </div>
 
       {/* History panel — fixed overlay so it doesn't shrink the grid */}

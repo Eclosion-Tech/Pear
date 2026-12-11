@@ -32,6 +32,12 @@ export const PEAR_REGISTRY_REQUIRED_TYPES = [
 export const PEAR_SLASH_ITEMS: SlashMenuItem[] = [
   ...SPRINT_3B_SLASH_ITEMS,
   {
+    id: "database-view", section: "Data", label: "Database view",
+    description: "Show rows from existing databases on this page.",
+    componentType: "Table", defaultProps: { databaseId: 0, layout: "grid" },
+    searchTokens: ["database view", "linked database", "calendar", "grid", "board"],
+  },
+  {
     id: "property", section: "Data", label: "Property", componentType: "PropertyReference",
     description: "Display a live text property from this page or another page.",
     defaultProps: {}, searchTokens: ["property", "summary", "reference", "text", "binding"],

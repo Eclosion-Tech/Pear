@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { useSpacetimeDB } from "spacetimedb/react";
 import { useAiUserProfiles } from "@/src/hooks/useAiUsers";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -8,18 +8,59 @@ import { useWorkspace } from "@/src/providers/WorkspaceProvider";
 import { resolveWorkspaceWsUri } from "@/src/lib/workspaceConnections";
 import { HttpStdbTransport } from "@/src/lib/api-endpoint/http-transport";
 import { readComponentTreeDoc } from "@/src/lib/mcp/component-tree";
-import { pagePassages, type ReadingCue } from "@/src/lib/narration/text";
+import {
+  pagePassages,
+  type ReadingCue,
+  type ReadingPassage,
+} from "@/src/lib/narration/text";
 import { highlightParagraph } from "@/src/lib/narration/highlight";
-import "./reader-highlight.css";
 import { ReadAloud } from "./ReadAloud";
+
+export function PageListenButton({
+  open,
+  onClick,
+}: {
+  open: boolean;
+  onClick: () => void;
+}) {
+  const label = open ? "Close reader" : "Listen";
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-expanded={open}
+      onClick={onClick}
+      className={`shrink-0 rounded p-1.5 transition-colors max-md:grid max-md:min-h-11 max-md:min-w-11 max-md:place-items-center ${open ? "bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200" : "text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-300"}`}
+    >
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3 14v-2a9 9 0 0 1 18 0v2" />
+        <rect x="3" y="12" width="4" height="8" rx="2" />
+        <rect x="17" y="12" width="4" height="8" rx="2" />
+      </svg>
+    </button>
+  );
+}
 
 export function PageReadAloud({
   page,
   parentPage,
   editorRef,
+  onClose,
 }: {
   page: PageRow;
   parentPage?: PageRow;
+  onClose: () => void;
   editorRef: RefObject<HTMLDivElement | null>;
 }) {
   const [cue, setCue] = useState<ReadingCue | null>(null);
@@ -44,7 +85,9 @@ export function PageReadAloud({
     (show
       ? profiles.find((p) => p.displayName.toLowerCase() === "marlowe")
       : undefined);
-  async function getText() {
+  const [passages, setPassages] = useState<ReadingPassage[]>();
+  const [error, setError] = useState("");
+  const getText = useEffectEvent(async () => {
     const token = getConnection()?.token;
     if (!activeWorkspace || !token)
       throw new Error("Reconnect to this workspace to read the page.");
@@ -61,13 +104,34 @@ export function PageReadAloud({
       blocks.push({ id, markdown }),
     );
     return pagePassages(blocks, show);
-  }
+  });
+  useEffect(() => {
+    let disposed = false;
+    getText().then(
+      (result) => {
+        if (!disposed) setPassages(result);
+      },
+      (err: unknown) => {
+        if (!disposed)
+          setError(
+            err instanceof Error ? err.message : "Could not load this page.",
+          );
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [page.id, show, activeWorkspace?.dbName]);
   return (
-    <ReadAloud
-      key={String(page.id)}
-      getText={getText}
-      onCue={setCue}
-      preferredVoice={narrator?.narrationVoice}
-    />
+    <>
+      <link rel="stylesheet" href="/narration/reader-highlight.css" />
+      <ReadAloud
+        key={String(page.id)}
+        getText={() => passages ?? []}
+        pageReader={{ passages, error, onClose }}
+        onCue={setCue}
+        preferredVoice={narrator?.narrationVoice}
+      />
+    </>
   );
 }

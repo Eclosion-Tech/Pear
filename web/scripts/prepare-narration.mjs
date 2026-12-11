@@ -23,7 +23,7 @@ for (const file of files) {
   });
 }
 if (output !== join(web, "public", "narration")) {
-  for (const file of ["english-drifting.json", "credits.txt"]) {
+  for (const file of ["english-drifting.json", "credits.txt", "reader-highlight.css"]) {
     await cp(join(web, "public/narration", file), join(output, file));
   }
 }

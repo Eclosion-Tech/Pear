@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo, useCallback, type RefObject } from "react";
-import { useTable, useSpacetimeDB, useReducer } from "spacetimedb/react";
-import { tables, reducers } from "@/src/module_bindings";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, type RefObject } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { databaseScrollPosition, restoreDatabaseScroll, type DatabaseScrollPosition } from "@/src/lib/databaseScroll";
+import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
+import { useTable, useSpacetimeDB } from "spacetimedb/react";
+import { tables, type DbConnection } from "@/src/module_bindings";
 import {
   useChildPages,
   useCreatePage,
@@ -34,6 +37,7 @@ import type { PropertyDefinitionRow } from "@/src/hooks/useDatabase";
 import { PropertyCell } from "./PropertyCell";
 import { initialFilteredValue, matchesCell, inputCell, type FilterOperator, type FilterRule } from "@/src/lib/filteredRow";
 import type { PropertyValue } from "@/src/module_bindings/types";
+import { createDocumentRow } from "@/src/lib/createDocumentRow";
 import {
   buildSiblingValues,
   parseSelectConfig,
@@ -53,6 +57,8 @@ import {
   resolveDefault,
 } from "@/src/lib/propertyDefaults";
 import { RowDetailModal } from "./RowDetailModal";
+import { DatabaseLayoutPicker, databaseLayout, type DatabaseViewMode } from "./DatabaseLayoutPicker";
+import { TrellisCalendarView, type CalendarCopy, type CalendarConfig } from "./TrellisCalendarView";
 import { BoardView } from "./BoardView";
 import {
   PropertyTypePicker,
@@ -187,7 +193,8 @@ const DEFAULT_NAME_WIDTH = 224;  // w-56
 const DEFAULT_COL_WIDTH  = 160;
 const MIN_COL_WIDTH      = 60;
 
-interface ViewConfig {
+export interface ViewConfig extends CalendarConfig {
+  layout?: DatabaseViewMode;
   columnWidths?: Record<string, number>;
   boardGroupByPropertyId?: string; // property definition id as string (bigint serialization)
 }
@@ -200,18 +207,52 @@ function serializeViewConfig(cfg: ViewConfig): string {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+
+export type EmbeddedDatabaseView = {
+  layout: DatabaseViewMode;
+  overrides?: ViewConfig;
+  updateSettings: (patch: ViewConfig) => Promise<boolean> | void;
+  sourceMappings?: ReadonlyMap<string, CalendarConfig>;
+  viewId?: string;
+  columns?: string[];
+};
+
+type DatabaseReturnView = {
+  databaseKey: string;
+  href: string;
+  position: DatabaseScrollPosition;
+  viewMode: DatabaseViewMode;
+  activeFilters: FilterRule[];
+  activeSort: SortRule[];
+  filterBarOpen: boolean;
+  sortBarOpen: boolean;
+};
+
 interface GridViewProps {
   page: PageRow;
+  databaseKey: string;
+  scrollPane: HTMLElement | null;
+  embedded?: EmbeddedDatabaseView;
 }
 
-export function GridView({ page }: GridViewProps) {
+export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewProps) {
+  const router = useRouter();
+  const { slug } = useParams<{ slug?: string }>() ?? {};
+  const [returnView] = useState(() => {
+    if (typeof window === "undefined") return undefined;
+    const saved: DatabaseReturnView | undefined = window.history.state?.pearDatabaseView;
+    return saved?.databaseKey === databaseKey && saved.href === window.location.href ? saved : undefined;
+  });
   const { schema, isReady: schemaReady } = useDatabaseSchema(page.id);
   const properties = usePropertyDefinitions(schema?.id ?? BigInt(0));
   const { children: rows } = useChildPages(page.id);
   const { views, isReady: viewsReady } = useDatabaseViews(page.id);
-  const view = views[0] ?? null;
+  const view = views.find(v => String(v.id) === embedded?.viewId) ?? views.find(v => v.isDefault) ?? views[0] ?? null;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const embeddedRef = useRef(embedded);
+  embeddedRef.current = embedded;
   const defaultViewPendingRef = useRef(false);
-  const { identity } = useSpacetimeDB();
+  const { identity, getConnection, isActive } = useSpacetimeDB();
 
   const createPage = useCreatePage();
   const addProperty = useAddProperty();
@@ -224,7 +265,7 @@ export function GridView({ page }: GridViewProps) {
   // browser's brand-new-DB seeding path below. Ensure those databases still
   // receive the default view that persists board group-by and column config.
   useEffect(() => {
-    if (view) {
+    if (view || embedded) {
       defaultViewPendingRef.current = false;
       return;
     }
@@ -264,9 +305,9 @@ export function GridView({ page }: GridViewProps) {
   useEffect(() => {
     if (!view?.config) return;
     const parsed = parseViewConfig(view.config);
-    if (parsed.columnWidths) setColWidths(parsed.columnWidths);
+    setColWidths(embedded?.overrides?.columnWidths ?? parsed.columnWidths ?? {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view?.id]);
+  }, [view?.id, embedded?.overrides?.columnWidths]);
 
   // Stable drag state lives in a ref so mouse handlers don't go stale
   const dragRef = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
@@ -278,6 +319,7 @@ export function GridView({ page }: GridViewProps) {
   }
 
   function saveColWidths(widths: Record<string, number>) {
+    if (embeddedRef.current) { embeddedRef.current.updateSettings({ columnWidths: widths }); return; }
     const v = viewRef.current;
     if (!v) return;
     const existing = parseViewConfig(v.config);
@@ -342,11 +384,12 @@ export function GridView({ page }: GridViewProps) {
   localPropOrderRef.current = localPropOrder;
 
   const displayProperties = useMemo(() => {
+    if (embedded?.columns) return properties.filter(prop => embedded.columns!.includes(String(prop.id)));
     if (!localPropOrder) return properties;
     return localPropOrder
       .map((id) => properties.find((p) => p.id === id))
       .filter((p): p is NonNullable<PropertyDefinitionRow> => p != null);
-  }, [localPropOrder, properties]);
+  }, [localPropOrder, properties, embedded?.columns]);
 
   const [draggingColKey, setDraggingColKey] = useState<string | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
@@ -438,6 +481,7 @@ export function GridView({ page }: GridViewProps) {
     };
   }, []);
 
+  const [calendarCopies,setCalendarCopies]=useState<CalendarCopy[]>();
   const [selectedRow, setSelectedRow] = useState<PageRow | null>(null);
 
   // Two-phase seed for brand-new databases.
@@ -446,7 +490,7 @@ export function GridView({ page }: GridViewProps) {
   const seedingRef = useRef<"idle" | "schema-pending" | "done">("idle");
 
   useEffect(() => {
-    if (!schemaReady || schema || seedingRef.current !== "idle") return;
+    if (embedded || !schemaReady || schema || seedingRef.current !== "idle") return;
     seedingRef.current = "schema-pending";
     createSchema({ pageId: page.id, name: page.title });
     if (!defaultViewPendingRef.current) {
@@ -491,8 +535,8 @@ export function GridView({ page }: GridViewProps) {
 
   // ── Filtering ───────────────────────────────────────────────────────────────
   const [allPropertyValues] = useTable(tables.page_property_value);
-  const [activeFilters, setActiveFilters] = useState<FilterRule[]>([]);
-  const [filterBarOpen, setFilterBarOpen] = useState(false);
+  const [activeFilters, setActiveFilters] = useState<FilterRule[]>(returnView?.activeFilters ?? []);
+  const [filterBarOpen, setFilterBarOpen] = useState(returnView?.filterBarOpen ?? false);
 
   // Two indexes built in one pass so nothing below scans the whole
   // (workspace-wide) value table: per-row slices for GridRow/ListCellValue,
@@ -560,8 +604,8 @@ export function GridView({ page }: GridViewProps) {
   // ────────────────────────────────────────────────────────────────────────────
 
   // ── Sorting ─────────────────────────────────────────────────────────────────
-  const [activeSort, setActiveSort] = useState<SortRule[]>([]);
-  const [sortBarOpen, setSortBarOpen] = useState(false);
+  const [activeSort, setActiveSort] = useState<SortRule[]>(returnView?.activeSort ?? []);
+  const [sortBarOpen, setSortBarOpen] = useState(returnView?.sortBarOpen ?? false);
 
   const sortedRows = useMemo(() => {
     if (activeSort.length === 0) return filteredRows;
@@ -592,25 +636,83 @@ export function GridView({ page }: GridViewProps) {
   // ────────────────────────────────────────────────────────────────────────────
 
   // ── View mode (grid / list) ──────────────────────────────────────────────────
-  const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
+  const [chosenMode, setViewMode] = useState<DatabaseViewMode | undefined>(returnView?.viewMode);
+  const calendarConfig = useMemo(() => ({
+    ...parseViewConfig(view?.config ?? "{}"), ...embedded?.overrides,
+    ...(embedded?.sourceMappings ? { calendarSources: [...embedded.sourceMappings.keys()] } : {}),
+  }), [view?.config, embedded?.overrides, embedded?.sourceMappings]);
+  const combinedCalendar = Array.isArray(calendarConfig.calendarSources);
+  const viewMode = embedded?.layout ?? (combinedCalendar
+    ? "calendar"
+    : chosenMode ?? databaseLayout(calendarConfig.layout, view?.viewType.tag));
+
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    const root = rootRef.current;
+    if (!root || !toolbar) return;
+    const measure = () => root.style.setProperty(
+      "--pear-database-toolbar-height", toolbar.getBoundingClientRect().height + "px",
+    );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(toolbar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--pear-database-toolbar-height");
+    };
+  }, [viewMode]);
+
+  useLayoutEffect(() => {
+    if (scrollPane && returnView && rootRef.current) return restoreDatabaseScroll(scrollPane, returnView.position, rootRef.current);
+  }, [scrollPane, returnView]);
+
+  function openRow(row: PageRow,copies?:CalendarCopy[]) {
+    setCalendarCopies(copies);
+    clearRowSelection();
+    setSelectedCells(new Set());
+    setEditingCell(null);
+    if (viewMode === "calendar" || (!embedded && window.matchMedia("(min-width: 768px)").matches)) {
+      setSelectedRow(row);
+      return;
+    }
+    openFullPage(row);
+  }
+
+  function openFullPage(row: PageRow) {
+    const snapshot: DatabaseReturnView = {
+      databaseKey,
+      href: window.location.href,
+      position: databaseScrollPosition(scrollPane, rootRef.current),
+      viewMode,
+      activeFilters,
+      activeSort,
+      filterBarOpen,
+      sortBarOpen,
+    };
+    window.history.replaceState({ ...window.history.state, pearDatabaseView: snapshot }, "");
+    router.push(blockReferenceHref({ surfaceId: row.id }, slug));
+  }
 
   // ── Row virtualization (ticket 14386) ──────────────────────────────────────
-  const gridScrollRef = useRef<HTMLDivElement>(null);
-  const headerRef = useRef<HTMLTableSectionElement>(null);
-  const [headerHeight, setHeaderHeight] = useState(0);
+  // Windowed against DatabasePage's overflow-auto scroller: only ~a viewport
+  // of <GridRow>s mounts instead of all R rows (the DOM was R×(P+2) cells).
+  // Rows are ~36px (h-9); measureElement corrects for borders/zoom drift.
+  const [gridScrollMargin, setGridScrollMargin] = useState(0);
   useEffect(() => {
-    const header = headerRef.current;
-    if (!header) return;
-    const observer = new ResizeObserver(() => setHeaderHeight(header.offsetHeight));
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, []);
+    if (!scrollPane || !tableRef.current) return;
+    setGridScrollMargin(
+      tableRef.current.getBoundingClientRect().top -
+        scrollPane.getBoundingClientRect().top +
+        scrollPane.scrollTop,
+    );
+  }, [scrollPane, filterBarOpen, sortBarOpen, viewMode]);
   const rowVirtualizer = useVirtualizer({
     count: sortedRows.length,
-    getScrollElement: () => gridScrollRef.current,
+    getScrollElement: () => scrollPane,
     estimateSize: () => 36,
     overscan: 12,
-    scrollMargin: headerHeight,
+    scrollMargin: gridScrollMargin,
     enabled: viewMode === "grid",
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
@@ -627,6 +729,25 @@ export function GridView({ page }: GridViewProps) {
               rowVirtualizer.options.scrollMargin),
         )
       : 0;
+
+  const [newRowToFocus, setNewRowToFocus] = useState<PageRow | null>(null);
+  const [focusDetailTitle, setFocusDetailTitle] = useState(false);
+  const newRowIndex = newRowToFocus
+    ? sortedRows.findIndex(row => row.id === newRowToFocus.id)
+    : -1;
+  useLayoutEffect(() => {
+    if (!newRowToFocus || !rows.some(row => row.id === newRowToFocus.id)) return;
+    if (viewMode === "grid" && newRowIndex >= 0) {
+      rowVirtualizer.scrollToIndex(newRowIndex, { align: "center" });
+    } else {
+      // A new row may have no date, or may be hidden by the active filters.
+      setCalendarCopies(undefined);
+      setFocusDetailTitle(true);
+      setSelectedRow(newRowToFocus);
+      setNewRowToFocus(null);
+    }
+  }, [newRowToFocus, newRowIndex, rows, viewMode, rowVirtualizer]);
+  const finishNewRowFocus = useCallback(() => setNewRowToFocus(null), []);
 
   // ── Row multi-select ────────────────────────────────────────────────────────
   const [selectedRowIds, setSelectedRowIds] = useState<Set<bigint>>(new Set());
@@ -839,6 +960,9 @@ export function GridView({ page }: GridViewProps) {
     function onKeyDown(e: KeyboardEvent) {
       // Don't intercept while the user is typing inside an input / textarea / editor
       const target = e.target as HTMLElement;
+      const owner = target.closest("[data-pear-database-view]");
+      if ((owner || embedded) && owner !== rootRef.current) return;
+      if (target.closest("select")) return;
       const isEditing =
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
@@ -856,7 +980,7 @@ export function GridView({ page }: GridViewProps) {
       }
 
       // Ctrl/Cmd+A → select all rows
-      if ((e.metaKey || e.ctrlKey) && e.key === "a") {
+      if (!isEditing && (e.metaKey || e.ctrlKey) && e.key === "a") {
         e.preventDefault();
         setSelectedRowIds(new Set(sortedRows.map((r) => r.id)));
         setLastSelectedRowIdx(sortedRows.length - 1);
@@ -916,7 +1040,7 @@ export function GridView({ page }: GridViewProps) {
     }
   }
 
-  const createViewRow = useReducer(reducers.createViewRow);
+
   const [rowError, setRowError] = useState("");
   const [adding, setAdding] = useState(false);
   type ColumnGroup = { id: bigint; value: string | null; multi: boolean };
@@ -924,7 +1048,7 @@ export function GridView({ page }: GridViewProps) {
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
 
   async function handleAddRow(group?: ColumnGroup, inputs: Record<string, string> = {}) {
-    if (adding) return;
+    if (adding || newRowToFocus) return;
     setRowError("");
     setMissing(null);
     setDraftInputs(inputs);
@@ -987,7 +1111,9 @@ export function GridView({ page }: GridViewProps) {
       if (filters.some(f => f.propertyId !== null && !properties.some(p => p.id === f.propertyId))) {
         throw new Error("A filtered column is unavailable. Refresh the view before adding a row.");
       }
-      await createViewRow({ databasePageId: page.id, title, values });
+      const connection = getConnection() as DbConnection | null;
+      if (!connection) throw new Error("Reconnect to the workspace to add a row.");
+      setNewRowToFocus(await createDocumentRow(connection, page.id, title, values));
       setDraftInputs({});
     } catch (error) {
       setRowError(error instanceof Error ? error.message : String(error));
@@ -1048,12 +1174,12 @@ export function GridView({ page }: GridViewProps) {
   }
 
   return (
-    <div
-      className="flex h-full min-h-0 flex-col"
+    <div ref={rootRef} data-pear-database-view="" hidden={!embedded && !viewsReady && !view} tabIndex={embedded ? -1 : undefined}
+      className="flex flex-col"
       onContextMenu={(e) => e.stopPropagation()}
     >
       {/* Sticky toolbar: stays pinned while table content scrolls */}
-      <div className="relative z-10 shrink-0 bg-white dark:bg-neutral-950">
+      <div ref={toolbarRef} hidden={combinedCalendar} className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
       {/* Grid toolbar */}
       <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
         <button
@@ -1093,41 +1219,13 @@ export function GridView({ page }: GridViewProps) {
           )}
         </button>
 
-        {/* View mode toggle — right-aligned */}
-        <div className="ml-auto flex items-center gap-0.5 max-md:[&>button]:min-h-9 max-md:[&>button]:min-w-9 max-md:[&>button]:grid max-md:[&>button]:place-items-center bg-neutral-100 dark:bg-neutral-800 rounded p-0.5">
-          <button
-            onClick={() => setViewMode("grid")}
-            title="Grid view"
-            className={`p-1 rounded transition-colors ${viewMode === "grid" ? "bg-white dark:bg-neutral-700 shadow-sm text-neutral-700 dark:text-neutral-200" : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300"}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <rect x="1" y="1" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="8" y="1" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="1" y="8" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="8" y="8" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-            </svg>
-          </button>
-          <button
-            onClick={() => setViewMode("list")}
-            title="List view"
-            className={`p-1 rounded transition-colors ${viewMode === "list" ? "bg-white dark:bg-neutral-700 shadow-sm text-neutral-700 dark:text-neutral-200" : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300"}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M1 3h12M1 7h12M1 11h12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
-            </svg>
-          </button>
-          <button
-            onClick={() => setViewMode("kanban")}
-            title="Board view"
-            className={`p-1 rounded transition-colors ${viewMode === "kanban" ? "bg-white dark:bg-neutral-700 shadow-sm text-neutral-700 dark:text-neutral-200" : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300"}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <rect x="1" y="1" width="3" height="12" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="5.5" y="1" width="3" height="9" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="10" y="1" width="3" height="11" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-            </svg>
-          </button>
-        </div>
+        {!embedded && <div className="ml-auto">
+          <DatabaseLayoutPicker value={viewMode} onChange={layout => {
+            setViewMode(layout);
+            if (view) void updateViewConfig({ viewId: view.id, config: serializeViewConfig({ ...parseViewConfig(view.config), layout }) })
+              .catch(() => { /* A reader can still choose a layout for this session. */ });
+          }} />
+        </div>}
       </div>
 
       {deleteError && <p role="alert" className="px-3 text-sm text-red-600">{deleteError}</p>}
@@ -1200,37 +1298,51 @@ export function GridView({ page }: GridViewProps) {
       </div>{/* end sticky toolbar */}
 
       {viewMode === "list" && (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <ListView
-            rows={sortedRows}
-            properties={displayProperties}
-            valuesByPage={valuesByPage}
-            selectedRowIds={selectedRowIds}
-            anyRowsSelected={selectedRowIds.size > 0}
-            onRowSelect={toggleRowSelect}
-            onOpenRow={(r) => { clearRowSelection(); setSelectedRow(r); }}
-          />
-        </div>
+        <ListView
+          rows={sortedRows}
+          properties={displayProperties}
+          valuesByPage={valuesByPage}
+          selectedRowIds={selectedRowIds}
+          anyRowsSelected={selectedRowIds.size > 0}
+          onRowSelect={toggleRowSelect}
+          onOpenRow={openRow}
+        />
+      )}
+      {viewMode === "calendar" && (
+        <TrellisCalendarView
+          pageId={page.id}
+          rows={sortedRows}
+          properties={properties}
+          values={valuesByPage}
+          open={openRow}
+          config={calendarConfig}
+          sourceMappings={embedded?.sourceMappings}
+          save={(cfg) => embedded ? embedded.updateSettings(cfg) : view ? updateViewConfig({
+            viewId: view.id,
+            config: serializeViewConfig({ ...parseViewConfig(view.config), ...cfg }),
+          }) : undefined}
+        />
       )}
       {viewMode === "kanban" && (
         <BoardView
           page={page}
           schema={schema ?? null}
+          onAddRow={(id, value, multi) => void handleAddRow({ id, value, multi })}
+          adding={adding || !!newRowToFocus || !isActive}
           properties={properties}
           rows={sortedRows}
-          groupByPropertyId={view ? parseViewConfig(view.config).boardGroupByPropertyId ?? null : null}
+          groupByPropertyId={calendarConfig.boardGroupByPropertyId ?? null}
           onSetGroupByPropertyId={(id) => {
+            if (embedded) { embedded.updateSettings({ boardGroupByPropertyId: id ?? undefined }); return; }
             if (!view) return;
             const cfg = parseViewConfig(view.config);
             cfg.boardGroupByPropertyId = id ?? undefined;
             updateViewConfig({ viewId: view.id, config: serializeViewConfig(cfg) });
           }}
-          onAddRow={(id, value, multi) => void handleAddRow({ id, value, multi })}
-          adding={adding}
-          onOpenRow={(row) => { clearRowSelection(); setSelectedRow(row); }}
+          onOpenRow={openRow}
         />
       )}
-      <div ref={gridScrollRef} className={`min-h-0 min-w-0 flex-1 overflow-auto${viewMode === "list" || viewMode === "kanban" ? " hidden" : ""}${isResizing || draggingColKey ? " select-none" : ""}${isResizing ? " cursor-col-resize" : ""}${draggingColKey ? " cursor-grabbing" : ""}`}>
+      <div className={`${viewMode !== "grid" ? "hidden" : ""}${isResizing || draggingColKey ? " select-none" : ""}${isResizing ? " cursor-col-resize" : ""}${draggingColKey ? " cursor-grabbing" : ""}`}>
         <table
           ref={tableRef}
           className={`border-collapse text-sm${fillSource ? " cursor-nwse-resize select-none" : ""}`}
@@ -1252,7 +1364,7 @@ export function GridView({ page }: GridViewProps) {
             ))}
             <col style={{ width: 40 }} />
           </colgroup>
-          <thead ref={headerRef} className="sticky top-0 z-[3] bg-white dark:bg-neutral-950">
+          <thead className="sticky top-[var(--pear-database-toolbar-height,0px)] z-[3] bg-white dark:bg-neutral-950">
             <tr className="border-b border-neutral-200 dark:border-neutral-800">
               <th
                 ref={nameColRef}
@@ -1400,6 +1512,8 @@ export function GridView({ page }: GridViewProps) {
               return (
               <GridRow
                 key={String(row.id)}
+                focusNewTitle={row.id === newRowToFocus?.id && viewMode === "grid"}
+                onNewTitleFocused={finishNewRowFocus}
                 virtualIndex={vi.index}
                 measureRef={rowVirtualizer.measureElement}
                 row={row}
@@ -1419,12 +1533,7 @@ export function GridView({ page }: GridViewProps) {
                 isDraggingFill={fillSource !== null}
                 onFillDragStart={handleFillDragStart}
                 onFillDragEnter={handleFillDragEnter}
-                onOpenRow={(r) => {
-                  setSelectedCells(new Set());
-                  setEditingCell(null);
-                  clearRowSelection();
-                  setSelectedRow(r);
-                }}
+                onOpenRow={openRow}
                 onRenameRow={(pageId, title) => updatePageTitle({ pageId, title })}
                 onRowContextMenu={(e) => {
                   e.preventDefault();
@@ -1476,13 +1585,13 @@ export function GridView({ page }: GridViewProps) {
         </table>
       </div>
 
-      <div className="shrink-0 border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
+      <div hidden={combinedCalendar} className="border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
         <button
-          disabled={adding}
+          disabled={adding || !!newRowToFocus || !isActive}
           onClick={() => void handleAddRow()}
           className="text-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 transition-colors"
         >
-          + New row
+          {adding ? "Adding row…" : "+ New row"}
         </button>
         {missing && <form className="mt-2 flex flex-wrap items-center gap-2 text-sm"
           onSubmit={e => { e.preventDefault(); void handleAddRow(missing.group, draftInputs); }}>
@@ -1500,9 +1609,13 @@ export function GridView({ page }: GridViewProps) {
 
       {selectedRow && (
         <RowDetailModal
+          key={String(selectedRow.id)}
+          copies={calendarCopies} onChooseCopy={setSelectedRow}
+          focusTitleOnOpen={focusDetailTitle}
           page={selectedRow}
-          parentPage={page}
-          onClose={() => setSelectedRow(null)}
+          parentPage={allPages.find(p=>p.id===selectedRow.parentId) ?? page}
+          onExpand={() => openFullPage(selectedRow)}
+          onClose={() => { setSelectedRow(null); setFocusDetailTitle(false); }}
         />
       )}
 
@@ -2504,6 +2617,8 @@ function ListCellValue({ values, prop }: { values: RowPropertyValues; prop: NonN
 function GridRow({
   row,
   rowIdx: _rowIdx,
+  focusNewTitle,
+  onNewTitleFocused,
   properties,
   values,
   allPages,
@@ -2528,6 +2643,8 @@ function GridRow({
 }: {
   row: PageRow;
   rowIdx: number;
+  focusNewTitle: boolean;
+  onNewTitleFocused: () => void;
   properties: ReturnType<typeof usePropertyDefinitions>;
   /** This row's slice of page_property_value, from GridView's valuesByPage index. */
   values: RowPropertyValues;
@@ -2557,11 +2674,18 @@ function GridRow({
   const [titleDraft, setTitleDraft] = useState(row.title);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!focusNewTitle) return;
+    setTitleDraft(row.title);
+    setEditingTitle(true);
+  }, [focusNewTitle, row.title]);
+
+  useLayoutEffect(() => {
     if (!editingTitle) return;
     titleInputRef.current?.focus();
     titleInputRef.current?.select();
-  }, [editingTitle]);
+    if (focusNewTitle) onNewTitleFocused();
+  }, [editingTitle, focusNewTitle, onNewTitleFocused]);
 
   function commitTitle() {
     const title = titleDraft.trim();

@@ -344,7 +344,7 @@ export function BoardView({
       </div>
 
       {/* Column layout */}
-      <div className="flex min-h-0 gap-4 overflow-auto px-4 py-4 items-start flex-1">
+      <div data-database-columns className="flex min-h-0 gap-4 overflow-auto px-4 py-4 items-start flex-1">
         {columns.map((col) => {
           const colKey = col.value ?? "__none";
           const isDragTarget = dragOverColumn === colKey;
