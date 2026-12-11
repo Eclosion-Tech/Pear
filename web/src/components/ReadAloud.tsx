@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ModelDownloadRequired,
   narrate,
@@ -14,7 +14,11 @@ import {
   type NarrationVoice,
 } from "@/src/lib/narration/voices";
 
-import type { ReadingCue, ReadingText } from "@/src/lib/narration/text";
+import type {
+  ReadingCue,
+  ReadingPassage,
+  ReadingText,
+} from "@/src/lib/narration/text";
 
 const preference = "pear.readAloud.voice";
 function listenerVoice(): NarrationVoice {
@@ -31,12 +35,33 @@ export function ReadAloud({
   getText,
   preferredVoice,
   onCue,
+  pageReader,
 }: {
   getText: () => ReadingText | Promise<ReadingText>;
   onCue?: (cue: ReadingCue | null) => void;
   preferredVoice?: string | null;
+  pageReader?: {
+    passages?: ReadingPassage[];
+    error: string;
+    onClose: () => void;
+  };
 }) {
-  const [open, setOpen] = useState(false);
+  const [chatOpen, setOpen] = useState(false);
+  const open = !!pageReader || chatOpen;
+  const passages = pageReader?.passages;
+  // Each spoken paragraph is one stop, including paragraphs split for synthesis.
+  const stops = useMemo(
+    () =>
+      (passages ?? []).flatMap(({ cue }, offset) =>
+        cue && cue !== passages?.[offset - 1]?.cue ? [{ cue, offset }] : [],
+      ),
+    [passages],
+  );
+  const [position, setPosition] = useState(0);
+  const [finished, setFinished] = useState(false);
+  const [preview, setPreview] = useState<number | null>(null);
+  const dragging = useRef(false);
+  const displayed = preview ?? position;
   const [voice, setVoice] = useState<NarrationVoice>(defaultVoice);
   const [state, setState] = useState<PlayerState | "idle">("idle");
   const [message, setMessage] = useState("");
@@ -59,20 +84,32 @@ export function ReadAloud({
     );
   }, [preferredVoice, open]);
 
-  async function play(allowDownload = false) {
+  async function play(
+    allowDownload = false,
+    start = finished ? 0 : position,
+    seek = false,
+  ) {
     setMessage("");
     try {
-      if (state === "playing") return await session.current?.pause();
-      if (state === "paused") return await session.current?.resume();
+      if (!seek && state === "playing") return await session.current?.pause();
+      if (!seek && state === "paused" && session.current)
+        return await session.current?.resume();
+      setFinished(false);
+      setPosition(start);
       const current = narrate(
-        getText,
+        passages ? () => passages.slice(stops[start]?.offset ?? 0) : getText,
         voice,
         (next, detail) => {
           setState(next);
           setMessage(detail ?? "");
         },
         allowDownload,
-        onCue,
+        onCue &&
+          ((cue) => {
+            const index = stops.findIndex((stop) => stop.cue === cue);
+            if (index >= 0) setPosition(index);
+            onCue(cue);
+          }),
       );
       session.current = current;
       current.signal.addEventListener(
@@ -88,6 +125,8 @@ export function ReadAloud({
       );
       try {
         await current.done;
+        if (!current.signal.aborted && session.current === current)
+          setFinished(true);
       } catch (err) {
         if (!current.signal.aborted && session.current === current) throw err;
       } finally {
@@ -109,6 +148,19 @@ export function ReadAloud({
       setState("idle");
     }
   }
+  function seekTo(index: number) {
+    const stop = stops[index];
+    if (!stop) return;
+    session.current?.stop();
+    setPosition(index);
+    setFinished(false);
+    onCue?.(stop.cue);
+    if (state === "playing" || state === "loading") {
+      void play(false, index, true);
+    } else if (state === "paused") {
+      setState("paused");
+    }
+  }
   const button =
     "rounded px-2 py-1 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800";
   return (
@@ -124,7 +176,8 @@ export function ReadAloud({
         onClick={() => {
           session.current?.stop();
           setMessage("");
-          setOpen(!open);
+          if (pageReader) pageReader.onClose();
+          else setOpen(!open);
         }}
       >
         {open ? "Close reader" : "Listen"}
@@ -157,7 +210,7 @@ export function ReadAloud({
           <button
             className={button}
             type="button"
-            disabled={state === "loading"}
+            disabled={state === "loading" || (!!pageReader && !stops.length)}
             onClick={() => void play()}
           >
             {state === "playing"
@@ -172,6 +225,10 @@ export function ReadAloud({
               type="button"
               onClick={() => {
                 session.current?.stop();
+                setPosition(0);
+                setFinished(false);
+                setState("idle");
+                onCue?.(null);
                 setMessage("");
               }}
             >
@@ -179,7 +236,12 @@ export function ReadAloud({
             </button>
           )}
           <span role="status" className="text-xs">
-            {message}
+            {pageReader?.error ||
+              (pageReader && !passages
+                ? "Loading page…"
+                : pageReader && !stops.length
+                  ? "There is no text to read on this page."
+                  : message)}
           </span>
           <dialog
             ref={prompt}
@@ -223,6 +285,50 @@ export function ReadAloud({
           >
             Voice credits
           </a>
+          {pageReader && (
+            <div className="flex w-full min-w-0 items-center gap-3 px-1">
+              <input
+                type="range"
+                aria-label="Reading position"
+                aria-valuetext={
+                  stops.length
+                    ? `Passage ${displayed + 1} of ${stops.length}`
+                    : "No passages available"
+                }
+                className="h-6 min-w-0 flex-1 cursor-pointer accent-blue-600 disabled:cursor-default"
+                min={0}
+                max={Math.max(1, stops.length - 1)}
+                step={1}
+                value={displayed}
+                disabled={stops.length < 2}
+                onPointerDown={(event) => {
+                  dragging.current = true;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setPreview(position);
+                }}
+                onChange={(event) => {
+                  const next = event.currentTarget.valueAsNumber;
+                  if (dragging.current) setPreview(next);
+                  else seekTo(next);
+                }}
+                onPointerUp={(event) => {
+                  if (!dragging.current) return;
+                  dragging.current = false;
+                  setPreview(null);
+                  seekTo(event.currentTarget.valueAsNumber);
+                }}
+                onLostPointerCapture={() => {
+                  dragging.current = false;
+                  setPreview(null);
+                }}
+              />
+              {stops.length > 0 && (
+                <span className="shrink-0 text-xs tabular-nums">
+                  Passage {displayed + 1} of {stops.length}
+                </span>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

@@ -8,7 +8,7 @@ import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
 import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
 import { EmojiPicker } from "./EmojiPicker";
-import { PageReadAloud } from "./PageReadAloud";
+import { PageListenButton, PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
 import { PageMoreMenu } from "./PageMoreMenu";
 import { PageAccessMenu } from "./PageAccessMenu";
@@ -43,6 +43,8 @@ export function DocPage({ page }: DocPageProps) {
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [width, setWidth] = usePageWidth(idbNamespace, page.id);
+  const [readerPage, setReaderPage] = useState<bigint | null>(null);
+  const readerOpen = readerPage === page.id;
   const editorRef = useRef<HTMLDivElement>(null);
   const content = useLegacyPageContent(page);
 
@@ -126,6 +128,10 @@ export function DocPage({ page }: DocPageProps) {
               placeholder="Untitled"
             />
           </div>
+          <PageListenButton
+            open={readerOpen}
+            onClick={() => setReaderPage(readerOpen ? null : page.id)}
+          />
           <button
             onClick={() => aiPanel.togglePanelForPage(page.id)}
             title="AI jobs"
@@ -186,7 +192,7 @@ export function DocPage({ page }: DocPageProps) {
             ]}
           />
         </div>
-        <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} />
+        {readerOpen && <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} onClose={() => setReaderPage(null)} />}
         {parentIsDatabase && parentPage && <RowProperties pageId={page.id} databaseId={parentPage.id} />}
         {/*
           BlockNote pages lazy-migrate to ComponentTree on first open

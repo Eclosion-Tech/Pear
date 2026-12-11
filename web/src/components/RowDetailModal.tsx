@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
-import { PageReadAloud } from "./PageReadAloud";
+import { PageListenButton, PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
 import { useUpdatePageTitle, useDeletePage } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -33,6 +33,8 @@ interface RowDetailModalProps {
 export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, onChooseCopy, focusTitleOnOpen }: RowDetailModalProps) {
   const { idbNamespace } = useWorkspace();
   const [layout, onLayoutChange] = usePageCompositionLayout(idbNamespace, page.id);
+  const [readerPage, setReaderPage] = useState<bigint | null>(null);
+  const readerOpen = readerPage === page.id;
   const editorRef = useRef<HTMLDivElement>(null);
   const content = useLegacyPageContent(page);
   const updateTitle = useUpdatePageTitle();
@@ -107,6 +109,10 @@ export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, on
             }}
             placeholder="Untitled"
           />
+          <PageListenButton
+            open={readerOpen}
+            onClick={() => setReaderPage(readerOpen ? null : page.id)}
+          />
           <button
             onClick={() => { onClose(); onExpand(); }}
             title="Open in full page"
@@ -156,7 +162,7 @@ export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, on
 
         <div className="flex-1 flex flex-row min-h-0 overflow-hidden">
           <div className={`min-w-0 flex-1 overflow-y-auto md:block ${historyOpen ? "hidden" : ""}`}>
-            <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} />
+            {readerOpen && <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} onClose={() => setReaderPage(null)} />}
             {/* Properties panel */}
             {properties.length > 0 && (
               <div className="px-6 pt-3 pb-2 border-b border-neutral-100 dark:border-neutral-800">
