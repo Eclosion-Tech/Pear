@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { settingsHref } from "@/src/lib/settingsNavigation";
 import { useMemo, useState } from "react";
 import { useSpacetimeDB, useTable } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
@@ -27,7 +29,7 @@ import {
 
 type RuleControl = "validate" | "approve" | "dry-run" | "enable" | "disable";
 
-export function AutomationsSettings() {
+export function AutomationsSettings({ ruleId, runId }: { ruleId?: string | null; runId?: string | null } = {}) {
   const data = useAutomationControlData();
   const { identity } = useSpacetimeDB();
   const { user } = useCurrentUser();
@@ -53,82 +55,98 @@ export function AutomationsSettings() {
     return person?.name || person?.email || `${hex.slice(0, 8)}…`;
   }
 
-  return (
-    <section className="mb-10">
-      <h2 className="mb-1 text-lg font-semibold text-neutral-900 dark:text-white">
-        Automations
-      </h2>
-      <p className="mb-4 text-sm text-neutral-500 dark:text-neutral-400">
-        Review agent-authored rules before they can make workspace changes. Any graph edit
-        returns a Live rule to DryRun and disables it for fresh approval.
-      </p>
+  const latestByRule = useMemo(() => {
+    const latest = new Map<bigint, AutomationEventRow>();
+    for (const event of data.events) {
+      const previous = latest.get(event.automationId);
+      if (!previous || newestEventFirst(event, previous) < 0) {
+        latest.set(event.automationId, event);
+      }
+    }
+    return latest;
+  }, [data.events]);
 
-      {!data.isReady ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          Loading automations…
-        </p>
-      ) : rules.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-neutral-300 px-4 py-5 dark:border-neutral-700">
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            No automation drafts yet
-          </p>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-            Ask an AI user to draft one. It will appear here disabled and in DryRun for
-            human review.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {rules.map((rule) => {
-            const actions = data.actions
-              .filter((action) => action.automationId === rule.id)
-              .sort((a, b) => a.order - b.order);
-            const conditions = data.conditions
-              .filter((condition) => condition.automationId === rule.id)
-              .sort((a, b) => a.order - b.order);
-            const capabilities = data.capabilities.filter(
-              (capability) => capability.automationId === rule.id,
-            );
-            const events = data.events
-              .filter((event) => event.automationId === rule.id)
-              .sort((a, b) =>
-                a.createdAt.microsSinceUnixEpoch < b.createdAt.microsSinceUnixEpoch
-                  ? 1
-                  : -1,
-              );
-            const queueIds = new Set(events.map((event) => event.id));
-            const logs = data.runLogs
-              .filter((log) => queueIds.has(log.queueId))
-              .sort((a, b) =>
-                a.createdAt.microsSinceUnixEpoch < b.createdAt.microsSinceUnixEpoch
-                  ? 1
-                  : -1,
-              );
-            const manageable = canManageAutomation({
-              currentIdentityHex: identity?.toHexString(),
-              createdByHex: rule.createdBy.toHexString(),
-              isAdmin: user?.isAdmin ?? false,
-            });
+  const rule = rules.find(row => String(row.id) === ruleId);
+  function renderView() {
+    if (!data.isReady) return <p role="status">Loading automations…</p>;
+    if (ruleId != null || runId != null) {
+      if (!rule) return <p>Automation unavailable.</p>;
+      const events = data.events.filter(event => event.automationId === rule.id)
+        .sort(newestEventFirst);
+      if (runId != null) {
+        if (!data.eventsReady) return <p role="status">Loading run…</p>;
+        const event = events.find(event => String(event.id) === runId);
+        if (!event) return <p>This run is unavailable for this automation.</p>;
+        return <>
+          <Link href={settingsHref("automations", { rule: rule.id })} className="text-sm hover:underline">{rule.name}</Link>
+          <h3 className="my-3 text-lg font-semibold">Run #{runId}</h3>
+          <AutomationHistory events={[event]} logs={data.runLogs.filter(log => log.queueId === event.id)} />
+        </>;
+      }
+      return <AutomationRuleCard key={ruleId} rule={rule}
+        actions={data.actions.filter(row => row.automationId === rule.id).sort((a, b) => a.order - b.order)}
+        conditions={data.conditions.filter(row => row.automationId === rule.id).sort((a, b) => a.order - b.order)}
+        capabilities={data.capabilities.filter(row => row.automationId === rule.id)}
+        events={events}
+        manageable={canManageAutomation({ currentIdentityHex: identity?.toHexString(), createdByHex: rule.createdBy.toHexString(), isAdmin: user?.isAdmin ?? false })}
+        creatorName={principalName(rule.createdBy.toHexString())} runAsName={principalName(rule.runAs.toHexString())}
+      />;
+    }
+    if (!rules.length) return <p>No automation drafts yet. Ask an AI user to draft one for review.</p>;
+    return <ul className="divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+      {rules.map(rule => {
+        const latest = latestByRule.get(rule.id);
+        return <li key={String(rule.id)} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_6rem_7rem]">
+          <Link className="min-w-0 hover:underline" href={settingsHref("automations", { rule: rule.id })}>
+            <span className="block break-words font-semibold">{rule.name}</span>
+            <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">{scheduleLabel(rule)}</span>
+          </Link>
+          <span className="text-xs">{rule.enabled ? "Enabled" : "Disabled"}{rule.mode.tag === "DryRun" && " · Dry run"}</span>
+          {latest ? <Link href={settingsHref("automations", { rule: rule.id, run: latest.id })}
+            className="w-fit rounded hover:underline" aria-label={`${rule.name}, latest run: ${latest.status.tag}`}>
+            <RunStatus event={latest} />
+          </Link> : <span className="text-xs text-neutral-500">{data.eventsReady ? "No runs yet" : "Loading runs…"}</span>}
+        </li>;
+      })}
+    </ul>;
+  }
 
-            return (
-              <AutomationRuleCard
-                key={String(rule.id)}
-                rule={rule}
-                actions={actions}
-                conditions={conditions}
-                capabilities={capabilities}
-                events={events}
-                logs={logs}
-                manageable={manageable}
-                creatorName={principalName(rule.createdBy.toHexString())}
-                runAsName={principalName(rule.runAs.toHexString())}
-              />
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
+  return <section className="text-sm">
+    {ruleId != null || runId != null
+      ? <Link className="mb-4 inline-block text-neutral-500 hover:underline" href={settingsHref("automations")}>← Automations</Link>
+      : <h2 className="mb-5 text-xl font-semibold tracking-tight">Automations</h2>}
+    {renderView()}
+  </section>;
+}
+
+function newestEventFirst(a: AutomationEventRow, b: AutomationEventRow) {
+  const time = b.createdAt.microsSinceUnixEpoch - a.createdAt.microsSinceUnixEpoch;
+  if (time !== 0n) return time > 0n ? 1 : -1;
+  return a.id === b.id ? 0 : a.id > b.id ? -1 : 1;
+}
+
+function scheduleLabel(rule: AutomationRuleRow): string {
+  const kind = rule.scheduleKind.tag;
+  if (kind === "None") return rule.triggerKind.tag;
+  try {
+    const config = JSON.parse(rule.scheduleConfig);
+    if (kind === "Cron" && typeof config.expression === "string") {
+      const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(config.expression.trim());
+      if (daily) return `Daily at ${daily[2].padStart(2, "0")}:${daily[1].padStart(2, "0")} · ${rule.timezone}`;
+      return `${config.expression} · ${rule.timezone}`;
+    }
+    if (kind === "Interval" && config.interval_seconds) return `Every ${config.interval_seconds}s`;
+    if (kind === "OneShot" && config.run_at_micros) return new Date(Number(config.run_at_micros) / 1000).toLocaleString();
+  } catch {
+    // Older drafts can contain incomplete schedule configurations.
+  }
+  return kind;
+}
+
+function RunStatus({ event }: { event: AutomationEventRow }) {
+  const status = event.status.tag;
+  const tone = status === "Failed" ? "error" : status === "Completed" ? "enabled" : status === "Running" ? "running" : "disabled";
+  return <StatusBadge tone={tone}>{status}</StatusBadge>;
 }
 
 function AutomationRuleCard({
@@ -137,7 +155,6 @@ function AutomationRuleCard({
   conditions,
   capabilities,
   events,
-  logs,
   manageable,
   creatorName,
   runAsName,
@@ -147,7 +164,6 @@ function AutomationRuleCard({
   conditions: AutomationConditionRow[];
   capabilities: AutomationCapabilityRow[];
   events: AutomationEventRow[];
-  logs: AutomationRunLogRow[];
   manageable: boolean;
   creatorName: string;
   runAsName: string;
@@ -392,7 +408,17 @@ function AutomationRuleCard({
         )}
       </div>
 
-      {historyOpen && <AutomationHistory events={events} logs={logs} />}
+      {historyOpen && <div className="border-t border-neutral-200 p-4 dark:border-neutral-800">
+        {!events.length && <p className="text-xs text-neutral-500">No runs yet.</p>}
+        <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+          {events.map(event => <li key={String(event.id)}>
+            <Link href={settingsHref("automations", { rule: rule.id, run: event.id })}
+              className="flex flex-wrap items-center gap-3 py-2 text-xs hover:underline">
+              <RunStatus event={event} />Run #{String(event.id)} · {formatTimestamp(event.createdAt.microsSinceUnixEpoch)}
+            </Link>
+          </li>)}
+        </ul>
+      </div>}
     </article>
   );
 }
@@ -450,19 +476,7 @@ function AutomationHistory({
           {events.slice(0, 10).map((event) => (
             <li key={String(event.id)} className="text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge
-                  tone={
-                    event.status.tag === "Completed"
-                      ? "enabled"
-                      : event.status.tag === "Failed"
-                        ? "error"
-                        : event.status.tag === "Running"
-                          ? "running"
-                          : "disabled"
-                  }
-                >
-                  {event.status.tag}
-                </StatusBadge>
+                <RunStatus event={event} />
                 <span className="font-medium text-neutral-700 dark:text-neutral-300">
                   {event.triggerKind.tag}
                 </span>

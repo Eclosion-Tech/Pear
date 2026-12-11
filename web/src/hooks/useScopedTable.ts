@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -30,7 +31,7 @@ import {
  * transaction (event-id guard), unsubscribe on unmount, `ready` false until
  * the subscription for the *current* `sql` is applied.
  *
- * Safety: if the server rejects the scoped query, `onError` logs a warning
+ * By default, if the server rejects the scoped query, `onError` logs a warning
  * with the SQL and falls back to subscribing the unscoped
  * `SELECT * FROM <table>` — degrading to the pre-scoping behavior instead of
  * a broken page.
@@ -43,6 +44,8 @@ import {
  * and their own filter).
  */
 export interface UseScopedTableCallbacks<Row> {
+  /** Set to false for page data that must stay scoped on the wire. */
+  fallbackToFullTable?: boolean;
   onInsert?: (row: Row) => void;
   /**
    * Fires when a row leaves the scope — a true cache delete or an update
@@ -79,6 +82,10 @@ type ClientTableCache<Row> = {
 };
 type SubscriptionHandle = { unsubscribe(): void; isEnded(): boolean };
 
+function endSubscription(handle: SubscriptionHandle | null) {
+  if (handle && !handle.isEnded()) handle.unsubscribe();
+}
+
 type Snapshot<Row> = { rows: readonly Row[]; ready: boolean };
 
 const EMPTY_SNAPSHOT: Snapshot<never> = Object.freeze({
@@ -86,9 +93,11 @@ const EMPTY_SNAPSHOT: Snapshot<never> = Object.freeze({
   ready: false,
 });
 
+const EMPTY_READY_SNAPSHOT = Object.freeze({ ...EMPTY_SNAPSHOT, ready: true });
+
 export function useScopedTable<Row>(
   table: ScopedTableHandle,
-  sql: string,
+  sql: string | string[] | null,
   filter: (row: Row) => boolean,
   callbacks?: UseScopedTableCallbacks<Row>,
 ): Snapshot<Row> {
@@ -117,15 +126,26 @@ export function useScopedTable<Row>(
   // render instead of flashing stale readiness over an empty cache.
   const connection = connectionState.getConnection();
   const principal = connectionState.identity?.toHexString();
-  const [applied, setApplied] = useState<{ sql: string; connection: unknown; principal: string | undefined } | null>(null);
-  const ready = connectionState.isActive && applied?.sql === sql && applied.connection === connection && applied.principal === principal;
+  // A rebuilt list of the same node IDs should keep its live subscription.
+  const queryKey = JSON.stringify(sql);
+  const queriesRef = useRef(sql);
+  queriesRef.current = sql;
+  const enabled = sql !== null;
+  const allowFallback = callbacks?.fallbackToFullTable !== false;
+  // Each mount of a scope must receive its own acknowledgement, even A → B → A.
+  const scope = useMemo(() => ({ queryKey, connection, principal, active: connectionState.isActive }),
+    [queryKey, connection, principal, connectionState.isActive]);
+  const [applied, setApplied] = useState<typeof scope | null>(null);
+  const [failed, setFailed] = useState<{ scope: typeof scope; error: Error } | null>(null);
+  const ready = !enabled || (scope.active && applied === scope);
 
   const latestTransactionEventId = useRef<string | null>(null);
   const lastSnapshotRef = useRef<Snapshot<Row> | null>(null);
 
   const computeSnapshot = useCallback((): Snapshot<Row> => {
     const connection = connectionState.getConnection();
-    if (!connection) {
+    if (!enabled) return EMPTY_READY_SNAPSHOT;
+    if (!connection || !connectionState.isActive) {
       return EMPTY_SNAPSHOT;
     }
     const cache = (connection.db as Record<string, unknown>)[
@@ -138,7 +158,7 @@ export function useScopedTable<Row>(
     );
     return { rows, ready };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sql invalidates the snapshot when the scope changes; filter is intentionally a ref
-  }, [connectionState, accessorName, sql, ready]);
+  }, [connectionState, connection, principal, accessorName, queryKey, enabled, ready]);
 
   // Invalidate the cached snapshot when computeSnapshot changes (e.g. when
   // `ready` flips or `sql` changes) so getSnapshot() recomputes on the next
@@ -147,66 +167,62 @@ export function useScopedTable<Row>(
     lastSnapshotRef.current = null;
   }, [computeSnapshot]);
 
-  // Per-instance subscription: subscribe on mount / when `sql` changes,
-  // unsubscribe on cleanup. Overlapping subscriptions are safe — the client
-  // cache refcounts rows per query set (spacetimedb/src/sdk/table_cache.ts).
+  // Keep the previous text query set alive during an edit until its replacement
+  // has applied. Overlapping sets share SDK row refcounts, so unchanged blocks
+  // retain their text while newly added blocks receive an initial snapshot.
+  const retained = useRef<SubscriptionHandle | null>(null);
+  useEffect(() => () => {
+    endSubscription(retained.current);
+    retained.current = null;
+  }, [connection, principal, sourceName]);
+
   useEffect(() => {
-    const connection = connectionState.getConnection();
-    if (!connectionState.isActive || !connection) return;
+    const queries = queriesRef.current;
+    if (!connectionState.isActive || !connection || queries === null) {
+      endSubscription(retained.current);
+      retained.current = null;
+      return;
+    }
 
+    let retainedOnApply = false;
     let disposed = false;
-    let fallbackHandle: SubscriptionHandle | null = null;
-
-    const scopedHandle: SubscriptionHandle = connection
-      .subscriptionBuilder()
-      .onApplied(() => {
-        if (!disposed) setApplied({ sql, connection, principal });
-      })
-      .onError((ctx) => {
-        // Server rejected the scoped query (bad SQL, unsupported join shape,
-        // …). Degrade to the unscoped full-table subscription — exactly the
-        // pre-14384 behavior — instead of leaving the page without data. The
-        // client-side `filter` keeps the returned rows correct either way.
-        console.warn(
-          `[useScopedTable] Scoped subscription failed; falling back to full-table ` +
-            `subscription of "${sourceName}". sql=${sql}`,
-          ctx.event,
-        );
-        if (disposed) return;
-        fallbackHandle = connection
-          .subscriptionBuilder()
-          .onApplied(() => {
-            if (!disposed) setApplied({ sql, connection, principal });
-          })
-          .onError((fallbackCtx) => {
-            console.warn(
-              `[useScopedTable] Fallback full-table subscription failed for "${sourceName}".`,
-              fallbackCtx.event,
-            );
-          })
-          .subscribe(unscopedFallbackSql(sourceName));
-      })
-      .subscribe(sql);
+    let handle: SubscriptionHandle | null = null;
+    let fallback: SubscriptionHandle | null = null;
+    const onApplied = () => {
+      if (disposed) return;
+      if (Array.isArray(queries)) {
+        endSubscription(retained.current);
+        retained.current = handle;
+        retainedOnApply = true;
+      }
+      setFailed(null);
+      setApplied(scope);
+    };
+    const onFailure = (cause: unknown) => {
+      if (disposed) return;
+      endSubscription(retained.current);
+      retained.current = null;
+      setFailed({ scope, error: new Error(`Could not load ${sourceName}: ${String(cause)}`) });
+    };
+    const builder = connection.subscriptionBuilder().onApplied(onApplied).onError(ctx => {
+      if (disposed) return;
+      if (!allowFallback) {
+        onFailure(ctx.event);
+        return;
+      }
+      console.warn(`[useScopedTable] Scoped subscription failed; falling back to full-table subscription of "${sourceName}".`, ctx.event);
+      fallback = connection.subscriptionBuilder().onApplied(onApplied)
+        .onError(ctx => console.warn(`[useScopedTable] Full-table fallback failed for "${sourceName}".`, ctx.event))
+        .subscribe(unscopedFallbackSql(sourceName));
+    });
+    handle = builder.subscribe(Array.isArray(queries) ? queries : [queries]);
 
     return () => {
       disposed = true;
-      // An errored subscription is already ended (and deregistered by the
-      // SDK); unsubscribing it again would throw / send a bogus Unsubscribe.
-      try {
-        if (!scopedHandle.isEnded()) scopedHandle.unsubscribe();
-      } catch {
-        // Already torn down (e.g. disconnect mid-flight) — nothing to release.
-      }
-      try {
-        if (fallbackHandle && !fallbackHandle.isEnded()) {
-          fallbackHandle.unsubscribe();
-        }
-      } catch {
-        // Same — best-effort teardown.
-      }
+      if (!retainedOnApply) endSubscription(handle);
+      endSubscription(fallback);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sql, sourceName, connectionState.isActive, connectionState, principal]);
+  }, [scope, connectionState.isActive, connection, sourceName, allowFallback]);
 
   // Row-event wiring for useSyncExternalStore, mirroring useTable: run
   // callbacks per row (filtered / membership-classified), but rebuild the
@@ -214,7 +230,7 @@ export function useScopedTable<Row>(
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       const connection = connectionState.getConnection();
-      if (!connection) {
+      if (!enabled || !connection) {
         return () => {};
       }
 
@@ -269,7 +285,7 @@ export function useScopedTable<Row>(
         cache.removeOnUpdate?.(onUpdate);
       };
     },
-    [connectionState, accessorName, computeSnapshot],
+    [connectionState, enabled, accessorName, computeSnapshot],
   );
 
   const snapshotComputer = useRef(computeSnapshot);
@@ -285,5 +301,7 @@ export function useScopedTable<Row>(
   }, [computeSnapshot]);
 
   // SSR fallback can be the same getter (returns the empty snapshot).
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  if (failed?.scope === scope) throw failed.error;
+  return snapshot;
 }

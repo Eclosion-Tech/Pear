@@ -31,6 +31,7 @@ import { handleAiPrimitiveTask } from "./ai-primitive-task.js";
 import { StructuralSensorsScheduler } from "./structural-sensors.js";
 import { subscribeToAvailableTables } from "./subscriptions.js";
 import { NotionImportJobRunner } from "./notion/import-job-runner.js";
+import { CalendarRunner } from "./calendar/runner.js";
 import { MailMonitorRunner } from "./mail/runner.js";
 import type { ConnLike, ToolCallContext } from "./tools.js";
 import { probeMcpExtensions } from "./mcp-tool-executor.js";
@@ -198,6 +199,7 @@ export class DatabaseWorker {
   private readonly routingAdvisory: OrchaAdvisoryHook | undefined;
 
   private notionImportRunner: NotionImportJobRunner | null = null;
+  private calendarRunner: CalendarRunner | null = null;
   private mailMonitor: MailMonitorRunner | null = null;
 
   constructor(opts: DatabaseWorkerOptions) {
@@ -278,6 +280,10 @@ export class DatabaseWorker {
   start(): void {
     if (this.stopped) return;
     this.reconnectAttempt = 0;
+    if (this.token && !this.calendarRunner) {
+      this.calendarRunner = new CalendarRunner({ uri: this.uri, dbName: this.dbName, token: this.token });
+      this.calendarRunner.start();
+    }
     if (this.token && !this.mailMonitor) {
       this.mailMonitor = new MailMonitorRunner({ uri: this.uri, dbName: this.dbName, token: this.token },
         (id) => this.aiUserWorkers.get(id)?.getConnLike() ?? undefined);
@@ -343,6 +349,8 @@ export class DatabaseWorker {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.calendarRunner?.stop();
+    this.calendarRunner = null;
     this.mailMonitor?.stop();
     this.mailMonitor = null;
     this.clearReconnectTimer();
@@ -655,9 +663,9 @@ export class DatabaseWorker {
       return;
     }
 
+    let usage: TokenUsage | undefined;
     try {
       let result: string;
-      let usage: TokenUsage | undefined;
 
       switch (task.taskType) {
         case "orchestrate":
@@ -688,6 +696,7 @@ export class DatabaseWorker {
           );
           // Persist the execution trace before the terminal reducer so a
           // finished task (done OR failed) always has its trace on the job.
+          usage = llmOut.usage;
           await this.persistToolTrace(conn, task, llmOut.toolCalls);
           // A subagent that self-reported it couldn't finish (TASK_FAILED:) must
           // fail the task, not report success — otherwise a blocked subtask shows
@@ -698,7 +707,6 @@ export class DatabaseWorker {
             throw new Error(llmOut.text);
           }
           result = llmOut.text;
-          usage = llmOut.usage;
           break;
         }
       }
@@ -716,7 +724,7 @@ export class DatabaseWorker {
         console.error(`${this.logTag} task_failure_record_failed task_id=${task.id}`);
       }
 
-      this.recordUsage(conn, task, startMs);
+      this.recordUsage(conn, task, startMs, usage);
     } finally {
       this.inFlight.delete(task.id);
     }

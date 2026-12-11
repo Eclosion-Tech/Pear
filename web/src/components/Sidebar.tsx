@@ -1,18 +1,21 @@
 "use client";
 
+import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useParams, useRouter, usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   usePages,
   useCreatePage,
   useDeletePageSubtree,
+  useDeleteSelectedPages,
   useMovePage,
   useDeletedPages,
   useConnection,
   useUpdatePageIcon,
 } from "@/src/hooks/usePages";
 import { useCurrentUser } from "@/src/hooks/useUser";
+import { NewWorkspacePage } from "./CalendarViewPages";
 import { SettingsPopover } from "@/src/components/SettingsPopover";
 import { ContextMenu, type ContextMenuItem } from "@/src/components/ContextMenu";
 import { QuickSwitcher } from "@/src/components/QuickSwitcher";
@@ -192,7 +195,10 @@ function SidebarItem({
             e.stopPropagation();
             if (hasChildren) onToggleExpand(id);
           }}
-          className={`shrink-0 w-4 h-4 flex items-center justify-center text-neutral-400 dark:text-neutral-600 ${
+          aria-expanded={hasChildren ? isExpanded : undefined}
+          aria-label={`${isExpanded ? "Collapse" : "Expand"} ${page.title}`}
+          disabled={!hasChildren}
+          className={`shrink-0 w-8 h-10 md:w-4 md:h-4 flex items-center justify-center text-neutral-400 dark:text-neutral-600 ${
             hasChildren ? "hover:text-neutral-700 dark:hover:text-neutral-300" : "pointer-events-none"
           }`}
         >
@@ -216,7 +222,7 @@ function SidebarItem({
 
         {/* Icon + title */}
         <div
-          className="flex-1 flex items-center gap-1.5 min-w-0"
+          className="flex-1 flex items-center gap-1.5 min-w-0 min-h-10 md:min-h-0"
           onClick={(e) => onItemClick(e, page)}
         >
           <button
@@ -236,7 +242,7 @@ function SidebarItem({
               onClose={onCloseEmojiPicker}
             />
           )}
-          <span className="truncate">{page.title}</span>
+          <button type="button" className="min-w-0 flex-1 truncate text-left max-md:min-h-10">{page.title || "Untitled"}</button>
         </div>
       </div>
 
@@ -280,15 +286,18 @@ function SidebarItem({
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 
-export function Sidebar() {
+export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
   const router = useRouter();
+  const { slug } = useParams<{ slug?: string }>() ?? {};
   const pathname = usePathname();
   const activeId = pathname?.split("/").pop() ?? undefined;
 
   const { pages, isReady } = usePages();
   const navPages = useMemo(() => filterNavVisiblePages(pages), [pages]);
+  const pagesById = useMemo(() => new Map(navPages.map(p => [p.id, p])), [navPages]);
   const { pages: deletedPages } = useDeletedPages();
   const createPage = useCreatePage();
+  const deleteSelectedPages = useDeleteSelectedPages();
   const deletePageSubtree = useDeletePageSubtree();
   const movePage = useMovePage();
   const { isActive } = useConnection();
@@ -347,6 +356,7 @@ export function Sidebar() {
   }, [measuring]);
 
   const updatePageIcon = useUpdatePageIcon();
+  const [newPageOpen, setNewPageOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [pendingNav, setPendingNav] = useState<Set<bigint> | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -355,6 +365,7 @@ export function Sidebar() {
   // visible tree order. Anchor is the last non-shift click.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState("");
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -396,35 +407,22 @@ export function Sidebar() {
   }, []);
   const draggingIdRef = useRef<bigint | null>(null);
 
-  // Keep a stable ref to pages so the auto-expand effect can read the latest
-  // value without listing `pages` as a dependency (pages is a new array
-  // reference every render due to .filter(), which would cause the effect to
-  // run on every render and could hit React's max update depth).
-  const pagesRef = useRef(pages);
-  pagesRef.current = pages;
-
-  // Auto-expand ancestor nodes when navigating to a nested page.
-  // Only re-runs when activeId changes (navigation), not on every pages update.
-  useEffect(() => {
-    if (!activeId) return;
-    const allPages = pagesRef.current;
-    const active = allPages.find((p) => String(p.id) === activeId);
-    if (!active?.parentId) return;
-
-    const toExpand: string[] = [];
-    let cur: PageRow | undefined = active;
-    while (cur?.parentId) {
-      toExpand.push(String(cur.parentId));
-      cur = allPages.find((p) => p.id === cur!.parentId);
+  // Wait for the ancestry on deep links. Editing or syncing a sibling should
+  // never re-open a branch the user just closed.
+  const ancestorKey = useMemo(() => {
+    let parent = activeId && /^\d+$/.test(activeId) ? pagesById.get(BigInt(activeId))?.parentId : undefined;
+    const path = new Set<string>();
+    while (parent != null && !path.has(String(parent))) {
+      path.add(String(parent));
+      parent = pagesById.get(parent)?.parentId;
     }
-
-    setExpandedIds((prev) => {
-      if (toExpand.every((id) => prev.has(id))) return prev; // bail out — nothing new
-      const next = new Set(prev);
-      toExpand.forEach((id) => next.add(id));
-      return next;
-    });
-  }, [activeId]); // ← pages intentionally omitted; read via ref above
+    return [...path].join(",");
+  }, [activeId, pagesById]);
+  useEffect(() => {
+    if (!ancestorKey) return;
+    const ids = ancestorKey.split(",");
+    setExpandedIds(previous => ids.every(id => previous.has(id)) ? previous : new Set([...previous, ...ids]));
+  }, [activeId, ancestorKey]);
 
   // Navigate to newly created page
   useEffect(() => {
@@ -432,9 +430,9 @@ export function Sidebar() {
     const newPage = pages.find((p) => !pendingNav.has(p.id));
     if (newPage) {
       setPendingNav(null);
-      router.push(`/workspace/${newPage.id}`);
+      router.push(blockReferenceHref({ surfaceId: newPage.id }, slug));
     }
-  }, [pages, pendingNav, router]);
+  }, [pages, pendingNav, router, slug]);
 
   function toggleExpand(id: string) {
     setExpandedIds((prev) => {
@@ -506,7 +504,8 @@ export function Sidebar() {
       return;
     }
     setSelectionAnchor(id);
-    router.push(`/workspace/${page.id}`);
+    onNavigate();
+    router.push(blockReferenceHref({ surfaceId: page.id }, slug));
   }
 
   async function handleBulkDelete() {
@@ -524,11 +523,12 @@ export function Sidebar() {
       return true;
     });
     setIsBulkDeleting(true);
+    setBulkError("");
     try {
-      for (const p of topLevel) {
-        await deletePageSubtree({ pageId: p.id });
-      }
+      await deleteSelectedPages({ pageIds: topLevel.map(p => p.id), includeDescendants: true });
       clearSelection();
+    } catch (error) {
+      setBulkError(error instanceof Error ? error.message : String(error));
     } finally {
       setIsBulkDeleting(false);
     }
@@ -650,11 +650,34 @@ export function Sidebar() {
     setDropTarget(null);
   }
 
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  useEffect(() => {
+    try { setDesktopCollapsed(localStorage.getItem("pear:sidebar-collapsed") === "1"); }
+    catch { /* Browser storage may be unavailable. */ }
+  }, []);
+  function toggleDesktopSidebar() {
+    const next = !desktopCollapsed;
+    setDesktopCollapsed(next);
+    try { localStorage.setItem("pear:sidebar-collapsed", next ? "1" : "0"); }
+    catch { /* The drawer still works for this session. */ }
+  }
+
   return (
-    <aside className="w-56 flex-shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex flex-col h-screen">
+    <>
+    <aside
+      id="workspace-navigation"
+      aria-label="Workspace navigation"
+      onKeyDown={(event) => {
+        if (mobileOpen && event.key === "Escape" && !event.defaultPrevented && !contextMenu && emojiPickerPageId == null && !selectedIds.size) {
+          onNavigate();
+        }
+      }}
+      className={`min-h-0 w-full flex-1 flex-col bg-neutral-50 dark:bg-neutral-950 md:flex md:w-56 md:flex-none md:border-r md:border-neutral-200 dark:md:border-neutral-800 md:transition-[margin-left,visibility] md:duration-200 motion-reduce:transition-none ${desktopCollapsed ? "md:-ml-56 md:invisible" : ""} ${mobileOpen ? "flex" : "hidden"}`}
+    >
+      {bulkError && <p role="alert" className="px-3 text-sm text-red-600">{bulkError}</p>}
       {/* Header */}
       <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 md:pr-7">
           <span className="text-lg font-semibold text-neutral-900 dark:text-white tracking-tight">
             🍐 Pear
           </span>
@@ -697,7 +720,8 @@ export function Sidebar() {
           // M3 flag — off by default. Renders the same page tree through the
           // repeater runtime so the two paths can be compared on one clock.
           // Navigate-only; see `sidebarFlag.ts` for why.
-          <RepeaterSidebarTree />
+          <RepeaterSidebarTree pagesById={pagesById} childrenByParent={childrenByParent} expandedIds={expandedIds}
+            activeId={activeId} toggleExpand={toggleExpand} onNavigate={onNavigate} />
         ) : roots.length === 0 && !isReady ? (
           <div className="px-2 py-1 text-xs text-neutral-400 dark:text-neutral-500">Loading…</div>
         ) : roots.length === 0 ? (
@@ -735,8 +759,8 @@ export function Sidebar() {
 
         {/* Trash + Settings */}
         <button
-          onClick={() => router.push("/workspace/trash")}
-          className={`w-full text-left px-2 py-1.5 rounded text-sm transition-colors mt-2 ${
+          onClick={() => { onNavigate(); router.push("/workspace/trash"); }}
+          className={`w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-sm transition-colors mt-2 ${
             activeId === "trash"
               ? "bg-neutral-200 dark:bg-neutral-800 text-neutral-900 dark:text-white"
               : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white"
@@ -751,8 +775,8 @@ export function Sidebar() {
           )}
         </button>
         <button
-          onClick={() => router.push("/workspace/settings")}
-          className={`w-full text-left px-2 py-1.5 rounded text-sm transition-colors ${
+          onClick={() => { onNavigate(); router.push("/workspace/settings"); }}
+          className={`w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-sm transition-colors ${
             activeId === "settings"
               ? "bg-neutral-200 dark:bg-neutral-800 text-neutral-900 dark:text-white"
               : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white"
@@ -786,21 +810,14 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* New page buttons */}
-      <div className="px-2 py-2 border-t border-neutral-200 dark:border-neutral-800 space-y-1">
+      <div className="px-2 py-2 border-t border-neutral-200 dark:border-neutral-800">
         <button
-          onClick={() => handleNewPage(undefined, "Doc")}
+          onClick={() => setNewPageOpen(true)}
+          aria-haspopup="dialog"
           disabled={isCreating || !isActive}
-          className="w-full text-left px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
+          className="w-full text-left max-md:min-h-11 px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
         >
-          + New page
-        </button>
-        <button
-          onClick={() => handleNewPage(undefined, "Database")}
-          disabled={isCreating || !isActive}
-          className="w-full text-left px-2 py-1.5 rounded text-xs text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-white transition-colors disabled:opacity-40"
-        >
-          + New database
+          + New
         </button>
       </div>
 
@@ -825,8 +842,24 @@ export function Sidebar() {
         />
       )}
 
-      <QuickSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </aside>
+    <div className={`relative hidden shrink-0 md:block ${desktopCollapsed ? "w-8" : "w-0"}`}>
+      <button type="button" aria-controls="workspace-navigation" aria-expanded={!desktopCollapsed}
+        aria-label={desktopCollapsed ? "Show sidebar" : "Hide sidebar"}
+        title={desktopCollapsed ? "Show sidebar" : "Hide sidebar"}
+        onClick={toggleDesktopSidebar}
+        className={`absolute top-3 z-10 grid size-7 place-items-center rounded text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white ${desktopCollapsed ? "left-1" : "right-2"}`}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <rect x="1.75" y="3" width="16.5" height="14" rx="2" />
+          <path d="M7 3v14" />
+          <path d={desktopCollapsed ? "m11 7 3 3-3 3" : "m14 7-3 3 3 3"} />
+        </svg>
+      </button>
+    </div>
+    {newPageOpen && <NewWorkspacePage key={activeWorkspaceId} dismiss={() => setNewPageOpen(false)}
+      createPage={type => { void handleNewPage(undefined, type); }} />}
+    <QuickSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} onNavigate={onNavigate} />
+    </>
   );
 }
 

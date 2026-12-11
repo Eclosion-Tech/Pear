@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import type { PulpMutations, ReferenceAdapter, ReferenceSourceProps } from "@eclosion-tech/pulp";
+import { useBulkBlockMutations } from "@/src/hooks/useBulkBlockMutations";
 import { useComponentTree } from "@/src/hooks/useComponentTree";
 import { useCreateAttachment, useDeleteComponent, useInsertComponent, useMoveComponent,
   useRestoreComponent, useSaveComponentYjsState, useUpdateComponentProps } from "@/src/hooks/usePages";
@@ -25,11 +26,13 @@ function PearReferenceSource({ target, children }: ReferenceSourceProps) {
   const moveBlock = useMoveComponent();
   const updateBlockProps = useUpdateComponentProps();
   const saveYjsState = useSaveComponentYjsState();
+  const { editError, bulkMutations } = useBulkBlockMutations(target.surfaceId);
   const mutations = useMemo<PulpMutations>(() => ({
+    ...bulkMutations,
     insertBlock: (args) => insertBlock({ ...args, afterSiblingId: args.afterSiblingId }),
     moveBlock: (args) => moveBlock({ ...args, afterSiblingId: args.afterSiblingId }),
     deleteBlock, restoreBlock, updateBlockProps, saveYjsState }),
-  [insertBlock, deleteBlock, restoreBlock, moveBlock, updateBlockProps, saveYjsState]);
+  [bulkMutations, insertBlock, deleteBlock, restoreBlock, moveBlock, updateBlockProps, saveYjsState]);
   const { pages, ready, permission } = usePageAccess(target.surfaceId);
   const sourcePage = pages.find((page) => page.id === target.surfaceId);
   const sourceTree = useMemo(() => ({ ...tree, loading: tree.loading || !ready,
@@ -42,6 +45,7 @@ function PearReferenceSource({ target, children }: ReferenceSourceProps) {
   // Source comments remain available via Open source.
   const config = useMemo(() => ({ onCommentBlock: undefined }), []);
   return <AudioAttachmentContext.Provider value={attachments}>
+    {editError && <p role="alert" className="mb-2 text-sm text-red-600">{editError}</p>}
     {children({ tree: sourceTree, mutations, label: sourcePage?.title || "Untitled", readOnly: permission !== "Write", config })}
   </AudioAttachmentContext.Provider>;
 }

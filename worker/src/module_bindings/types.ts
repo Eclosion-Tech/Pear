@@ -140,6 +140,7 @@ export const AiUserProfile = __t.object("AiUserProfile", {
   updatedAt: __t.timestamp(),
   systemPrompt: __t.option(__t.string()),
   inferenceBackendJson: __t.option(__t.string()),
+  narrationVoice: __t.option(__t.string()),
 });
 export type AiUserProfile = __Infer<typeof AiUserProfile>;
 
@@ -673,6 +674,87 @@ export const BridgeSession = __t.object("BridgeSession", {
 });
 export type BridgeSession = __Infer<typeof BridgeSession>;
 
+export const CalendarChange = __t.object("CalendarChange", {
+  pageId: __t.u64(),
+  connectionId: __t.u64(),
+  owner: __t.identity(),
+  expected: __t.string(),
+  originalStart: __t.u64(),
+  originalEnd: __t.u64(),
+  savedEtag: __t.string(),
+  startMs: __t.u64(),
+  endMs: __t.u64(),
+  status: __t.string(),
+});
+export type CalendarChange = __Infer<typeof CalendarChange>;
+
+export const CalendarChoice = __t.object("CalendarChoice", {
+  id: __t.string(),
+  label: __t.string(),
+  primary: __t.bool(),
+});
+export type CalendarChoice = __Infer<typeof CalendarChoice>;
+
+export const CalendarDraft = __t.object("CalendarDraft", {
+  key: __t.string(),
+  connectionId: __t.u64(),
+  owner: __t.identity(),
+  title: __t.string(),
+  startMs: __t.u64(),
+  endMs: __t.u64(),
+  allDay: __t.bool(),
+  status: __t.string(),
+});
+export type CalendarDraft = __Infer<typeof CalendarDraft>;
+
+export const CalendarItem = __t.object("CalendarItem", {
+  key: __t.string(),
+  title: __t.string(),
+  start: __t.u64(),
+  end: __t.u64(),
+  time: __t.string(),
+  location: __t.string(),
+  link: __t.string(),
+  removed: __t.bool(),
+});
+export type CalendarItem = __Infer<typeof CalendarItem>;
+
+export const CalendarOccurrence = __t.object("CalendarOccurrence", {
+  pageId: __t.u64(),
+  owner: __t.identity(),
+  occurrenceKey: __t.string(),
+});
+export type CalendarOccurrence = __Infer<typeof CalendarOccurrence>;
+
+export const CalendarSlot = __t.object("CalendarSlot", {
+  pageId: __t.u64(),
+  connectionId: __t.u64(),
+  owner: __t.identity(),
+  eventKey: __t.string(),
+  get timing() {
+    return CalendarTiming;
+  },
+});
+export type CalendarSlot = __Infer<typeof CalendarSlot>;
+
+export const CalendarSource = __t.object("CalendarSource", {
+  id: __t.u64(),
+  owner: __t.identity(),
+  color: __t.string(),
+  writable: __t.bool(),
+  zone: __t.string(),
+});
+export type CalendarSource = __Infer<typeof CalendarSource>;
+
+export const CalendarTiming = __t.object("CalendarTiming", {
+  startMs: __t.u64(),
+  endMs: __t.u64(),
+  allDay: __t.bool(),
+  etag: __t.string(),
+  locked: __t.bool(),
+});
+export type CalendarTiming = __Infer<typeof CalendarTiming>;
+
 // The tagged union or sum type for the algebraic type `ComponentCapability`.
 export const ComponentCapability = __t.enum("ComponentCapability", {
   ReadsDatabase: __t.unit(),
@@ -998,6 +1080,51 @@ export const FileRef = __t.object("FileRef", {
 });
 export type FileRef = __Infer<typeof FileRef>;
 
+export const GoogleCalendarConnection = __t.object("GoogleCalendarConnection", {
+  id: __t.u64(),
+  owner: __t.identity(),
+  get choices() {
+    return __t.array(CalendarChoice);
+  },
+  calendarId: __t.string(),
+  label: __t.string(),
+  pageId: __t.option(__t.u64()),
+  enabled: __t.bool(),
+  status: __t.string(),
+  lastSyncAt: __t.option(__t.timestamp()),
+});
+export type GoogleCalendarConnection = __Infer<typeof GoogleCalendarConnection>;
+
+export const GoogleCalendarEvent = __t.object("GoogleCalendarEvent", {
+  id: __t.string(),
+  connectionId: __t.u64(),
+  pageId: __t.u64(),
+  seen: __t.string(),
+  active: __t.bool(),
+});
+export type GoogleCalendarEvent = __Infer<typeof GoogleCalendarEvent>;
+
+export const GoogleCalendarHost = __t.object("GoogleCalendarHost", {
+  id: __t.u8(),
+  clientId: __t.string(),
+  origin: __t.string(),
+  publicKeyJwk: __t.string(),
+  keyId: __t.string(),
+});
+export type GoogleCalendarHost = __Infer<typeof GoogleCalendarHost>;
+
+export const GoogleCalendarSecret = __t.object("GoogleCalendarSecret", {
+  id: __t.u64(),
+  credential: __t.string(),
+  isCode: __t.bool(),
+  cursor: __t.string(),
+  window: __t.string(),
+  lease: __t.string(),
+  until: __t.option(__t.timestamp()),
+  fields: __t.array(__t.u64()),
+});
+export type GoogleCalendarSecret = __Infer<typeof GoogleCalendarSecret>;
+
 export const HarnessTemplate = __t.object("HarnessTemplate", {
   id: __t.u64(),
   externalId: __t.string(),
@@ -1053,6 +1180,17 @@ export const IdCounter = __t.object("IdCounter", {
   value: __t.u64(),
 });
 export type IdCounter = __Infer<typeof IdCounter>;
+
+export const IdentifiedCalendarItem = __t.object("IdentifiedCalendarItem", {
+  get item() {
+    return CalendarItem;
+  },
+  get timing() {
+    return CalendarTiming;
+  },
+  occurrenceKey: __t.string(),
+});
+export type IdentifiedCalendarItem = __Infer<typeof IdentifiedCalendarItem>;
 
 export const ImportSession = __t.object("ImportSession", {
   id: __t.u64(),
@@ -3419,6 +3557,16 @@ export const StructuralSensorFinding = __t.object("StructuralSensorFinding", {
   resolvedAt: __t.option(__t.timestamp()),
 });
 export type StructuralSensorFinding = __Infer<typeof StructuralSensorFinding>;
+
+export const TimedCalendarItem = __t.object("TimedCalendarItem", {
+  get item() {
+    return CalendarItem;
+  },
+  get timing() {
+    return CalendarTiming;
+  },
+});
+export type TimedCalendarItem = __Infer<typeof TimedCalendarItem>;
 
 export const ToolCallAuditLog = __t.object("ToolCallAuditLog", {
   id: __t.u64(),

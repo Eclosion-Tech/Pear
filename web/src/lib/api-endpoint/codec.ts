@@ -17,8 +17,8 @@
  * external API contract.
  */
 
-import { ApiEndpointError } from "./types.js";
-import type { PropertyTypeName, SatsPropertyValue } from "./types.js";
+import { ApiEndpointError } from "./types";
+import type { PropertyTypeName, SatsPropertyValue } from "./types";
 
 interface PropertyConfigShape {
   options?: string[];

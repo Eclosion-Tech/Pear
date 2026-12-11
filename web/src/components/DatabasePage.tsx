@@ -22,6 +22,8 @@ interface DatabasePageProps {
 
 export function DatabasePage({ page }: DatabasePageProps) {
   const { idbNamespace } = useWorkspace();
+  const databaseKey = `${idbNamespace}:${page.id}`;
+  const [scrollPane, setScrollPane] = useState<HTMLDivElement | null>(null);
   const aiPanel = useWorkspaceAiPanel();
   const router = useRouter();
   const updateTitle = useUpdatePageTitle();
@@ -47,39 +49,42 @@ export function DatabasePage({ page }: DatabasePageProps) {
   }
 
   return (
-    <div className="relative flex flex-col h-full">
-      <div className="px-8 pt-8 pb-4 flex-shrink-0">
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col">
+      <div className={`shrink-0 px-4 pt-4 pb-2 md:block md:px-8 md:pt-8 md:pb-4 ${historyOpen ? "hidden" : ""}`}>
         <PageTemplatePicker key={String(page.id)} pageId={page.id} />
         <Breadcrumb ancestors={ancestors} currentTitle={title} />
-        <div className="flex items-center gap-3 mt-1">
-          <button
-            ref={iconButtonRef}
-            type="button"
-            onClick={() => setEmojiPickerOpen((o) => !o)}
-            className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-            title="Change icon"
-          >
-            {page.icon ?? "📊"}
-          </button>
-          {emojiPickerOpen && (
-            <EmojiPicker
-              anchorRef={iconButtonRef}
-              currentIcon={page.icon != null ? page.icon : undefined}
-              onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
-              onClose={() => setEmojiPickerOpen(false)}
+        <div className="flex flex-wrap items-center gap-1 mt-1 md:flex-nowrap md:gap-3">
+          <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:flex-1 md:gap-3">
+            <button
+              ref={iconButtonRef}
+              type="button"
+              onClick={() => setEmojiPickerOpen((o) => !o)}
+              className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              title="Change icon"
+            >
+              {page.icon ?? "📊"}
+            </button>
+            {emojiPickerOpen && (
+              <EmojiPicker
+                anchorRef={iconButtonRef}
+                currentIcon={page.icon != null ? page.icon : undefined}
+                onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
+                onClose={() => setEmojiPickerOpen(false)}
+              />
+            )}
+            <input
+              className="min-w-0 flex-1 text-2xl md:text-3xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
+              aria-label="Page title"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="Untitled Database"
             />
-          )}
-          <input
-            className="min-w-0 flex-1 text-3xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
-            value={title}
-            onChange={(e) => handleTitleChange(e.target.value)}
-            placeholder="Untitled Database"
-          />
+          </div>
           <button
             onClick={() => aiPanel.togglePanelForPage(page.id)}
             title="AI jobs"
             aria-label="AI jobs"
-            className={`shrink-0 p-1.5 rounded transition-colors ${
+            className={`shrink-0 max-md:min-h-11 max-md:min-w-11 max-md:grid max-md:place-items-center p-1.5 rounded transition-colors ${
               aiPanel.isOpen && aiPanel.activePageId === page.id
                 ? "text-neutral-900 dark:text-white bg-neutral-200 dark:bg-neutral-700"
                 : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -93,7 +98,7 @@ export function DatabasePage({ page }: DatabasePageProps) {
             onClick={() => setHistoryOpen((o) => !o)}
             title="Page history"
             aria-label="Page history"
-            className={`shrink-0 p-1.5 rounded transition-colors ${
+            className={`shrink-0 max-md:min-h-11 max-md:min-w-11 max-md:grid max-md:place-items-center p-1.5 rounded transition-colors ${
               historyOpen
                 ? "text-neutral-900 dark:text-white bg-neutral-200 dark:bg-neutral-700"
                 : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -134,13 +139,13 @@ export function DatabasePage({ page }: DatabasePageProps) {
         </div>
         <p className="text-xs text-neutral-400 dark:text-neutral-600 mt-1">Database</p>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto px-4 pb-8">
-        <GridView page={page} />
+      <div ref={setScrollPane} className={`min-h-0 min-w-0 flex-1 overflow-auto px-2 pb-8 md:block md:px-4 ${historyOpen ? "hidden" : ""}`}>
+        <GridView key={databaseKey} page={page} databaseKey={databaseKey} scrollPane={scrollPane} />
       </div>
 
       {/* History panel — fixed overlay so it doesn't shrink the grid */}
       {historyOpen && (
-        <div className="absolute top-0 right-0 h-full w-72 border-l border-neutral-200 dark:border-neutral-800 shadow-xl z-20">
+        <div className="absolute top-0 right-0 h-full w-full md:w-72 border-l border-neutral-200 dark:border-neutral-800 shadow-xl z-20">
           <PageHistoryPanel
             pageId={page.id}
             onClose={() => setHistoryOpen(false)}

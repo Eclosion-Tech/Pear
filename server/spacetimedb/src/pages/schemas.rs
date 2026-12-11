@@ -9,6 +9,90 @@ use crate::automations::enqueue_property_changed;
 use crate::id_counters::alloc_id;
 use crate::pages::{page, ActorType};
 
+/// Create the editable document row and its initial cell values in one transaction.
+#[reducer]
+pub fn create_view_row(
+    ctx: &ReducerContext,
+    database_page_id: u64,
+    title: String,
+    values: Vec<crate::PropertyValueInput>,
+) -> Result<(), String> {
+    use crate::pages::{create_component_tree_page_inner, PageType};
+    crate::access_control::helpers::require_workspace_principal(ctx)?;
+    require_page_write(ctx, database_page_id)?;
+    let database = ctx
+        .db
+        .page()
+        .id()
+        .find(database_page_id)
+        .ok_or("Database not found")?;
+    if database.page_type != PageType::Database || database.deleted_at.is_some() {
+        return Err("Choose an active database".into());
+    }
+    if title.trim().is_empty() {
+        return Err("Title cannot be empty".into());
+    }
+    let mut columns = std::collections::HashMap::new();
+    if !values.is_empty() {
+        let schema = ctx
+            .db
+            .database_schema()
+            .page_id()
+            .filter(&database_page_id)
+            .next()
+            .ok_or("Database schema not found")?;
+        for def in effective_property_definitions(ctx, schema.id) {
+            columns.insert(def.id, def.property_type);
+        }
+    }
+    let row_id = create_component_tree_page_inner(
+        ctx,
+        Some(database_page_id),
+        PageType::Doc,
+        title,
+        ActorType::Human,
+    )?;
+    for cell in values {
+        let column = columns
+            .remove(&cell.property_definition_id)
+            .ok_or("Unknown or duplicate column")?;
+        if column != cell.value.property_type()
+            || matches!(
+                column,
+                PropertyType::Ai | PropertyType::Formula | PropertyType::Rollup
+            )
+        {
+            return Err("Invalid initial value for column".into());
+        }
+        set_property_value_inner(
+            ctx,
+            row_id,
+            cell.property_definition_id,
+            cell.value,
+            ActorType::Human,
+        )?;
+    }
+    Ok(())
+}
+
+impl PropertyValue {
+    pub(crate) fn property_type(&self) -> PropertyType {
+        match self {
+            PropertyValue::Text(_) => PropertyType::Text,
+            PropertyValue::Number(_) => PropertyType::Number,
+            PropertyValue::Date(_) => PropertyType::Date,
+            PropertyValue::Select(_) => PropertyType::Select,
+            PropertyValue::MultiSelect(_) => PropertyType::MultiSelect,
+            PropertyValue::Relation(_) => PropertyType::Relation,
+            PropertyValue::Checkbox(_) => PropertyType::Checkbox,
+            PropertyValue::Url(_) => PropertyType::Url,
+            PropertyValue::Person(_) => PropertyType::Person,
+            PropertyValue::Ai(_) => PropertyType::Ai,
+            PropertyValue::File(_) => PropertyType::File,
+        }
+    }
+}
+
 /// Resolve a schema to its owning page and require write access on it.
 /// Structural schema reducers (columns, config, inheritance) carry only a
 /// `schema_id`; this maps that back to the page the access rules live on.

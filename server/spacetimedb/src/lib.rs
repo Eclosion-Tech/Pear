@@ -23,6 +23,7 @@ mod harness;
 mod human_input;
 mod id_counters;
 mod import;
+mod calendar;
 mod mail;
 mod migrations;
 mod module_install;

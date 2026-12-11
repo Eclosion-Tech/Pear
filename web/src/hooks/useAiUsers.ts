@@ -1,5 +1,7 @@
 "use client";
 
+import { useScopedTable } from "@/src/hooks/useScopedTable";
+
 import { useCallback, useMemo } from "react";
 import { useTable, useReducer } from "spacetimedb/react";
 import type { Identity } from "spacetimedb";
@@ -20,7 +22,9 @@ function toSystemPromptReducerArg(s: string | null) {
 }
 
 export function useAiUserProfiles() {
-  const [profiles, isReady] = useTable(tables.ai_user_profile);
+  const { rows: profiles, ready: isReady } = useScopedTable<AiUserProfile>(
+    tables.ai_user_profile, "SELECT * FROM ai_user_profile", () => true,
+  );
   return { profiles, isReady };
 }
 

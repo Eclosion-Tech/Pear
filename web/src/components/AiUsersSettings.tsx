@@ -1,8 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { settingsHref } from "@/src/lib/settingsNavigation";
 import { useRouter } from "next/navigation";
-import { useTable, useSpacetimeDB } from "spacetimedb/react";
+import { reducers } from "@/src/module_bindings";
+import { hostSetNarrationVoice } from "@/src/lib/aiUserApi";
+import { narrationVoices, voiceName } from "@/src/lib/narration/voices";
+import { useReducer, useTable, useSpacetimeDB } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
 import {
   useAiUserProfiles,
@@ -322,6 +327,7 @@ function CreateAiUserForm({ onDone }: { onDone: () => void }) {
 }
 
 function AiUserRowEditor({
+  open,
   profile,
   hasMemory,
   memoryRootPageId,
@@ -331,6 +337,7 @@ function AiUserRowEditor({
   deleteBusy,
   mergeTargets,
 }: {
+  open: boolean;
   profile: AiUserProfileRow;
   hasMemory: boolean;
   memoryRootPageId?: bigint;
@@ -341,6 +348,9 @@ function AiUserRowEditor({
   mergeTargets: Array<{ aiUserId: bigint; displayName: string }>;
 }) {
   const router = useRouter();
+  const setVoice = useReducer(reducers.setAiUserNarrationVoice);
+  const [voice, setVoiceDraft] = useState(profile.narrationVoice ?? "");
+  useEffect(() => { setVoiceDraft(profile.narrationVoice ?? ""); }, [profile.aiUserId, profile.narrationVoice]);
   const patchProfile = usePatchAiUserProfileSettings();
   const updateSystemPrompt = useUpdateAiUserSystemPrompt();
   const setSerperApiKey = useSetAiUserSerperApiKey();
@@ -352,7 +362,6 @@ function AiUserRowEditor({
   const isMcp = isExternalMcpProfile(profile);
   const savedPreset: ProviderPresetKey =
     PRESET_BY_PROVIDER_NAME[profile.providerName] ?? "OpenAiCompatible";
-  const [open, setOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const mergeAiUsers = useMergeAiUsers();
   // Cloud provider/model/key only apply when the backend is Cloud API — the
@@ -457,6 +466,10 @@ function AiUserRowEditor({
     setApiKeyMsg(null);
     setBusy(true);
     try {
+      if (voice !== (profile.narrationVoice ?? "")) {
+        if (hostDelegated) await hostSetNarrationVoice(profile.aiUserId, voice);
+        else await setVoice({ aiUserId: profile.aiUserId, voice });
+      }
       const nameChanged = name !== profile.displayName;
       const promptChanged = prompt !== optionStringFromRow(profile.systemPrompt);
       const modelChanged = modelName !== profile.modelName;
@@ -589,9 +602,8 @@ function AiUserRowEditor({
 
   return (
     <li className="border-b border-neutral-200 dark:border-neutral-800 last:border-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
+      <Link
+        href={open ? settingsHref("ai-users") : settingsHref("ai-users", { user: profile.aiUserId })}
         aria-expanded={open}
         className="w-full flex items-center gap-2.5 py-3 text-left hover:bg-neutral-50 dark:hover:bg-neutral-900/40 transition-colors rounded-md px-1 -mx-1"
       >
@@ -609,10 +621,17 @@ function AiUserRowEditor({
         <span className="rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-mono text-neutral-500 dark:text-neutral-400 truncate">
           {summary}
         </span>
-      </button>
+      </Link>
 
       {open && (
       <div className="space-y-4 pb-4 pl-6">
+        <label className="block text-xs font-medium">
+          Narration voice
+          <select className="mt-1 block rounded border bg-transparent px-2 py-1" value={voice} onChange={e => setVoiceDraft(e.target.value)}>
+            <option value="">Listener’s default</option>
+            {narrationVoices.map(v => <option key={v} value={v}>{voiceName(v)}</option>)}
+          </select>
+        </label>
         <div>
           <label
             htmlFor={`ai-user-name-${profile.aiUserId.toString()}`}
@@ -1353,9 +1372,10 @@ function WorkerStatusBadge() {
 /**
  * Workspace settings: per–AI-user profile, system prompt, and private memory subtree.
  */
-export function AiUsersSettings() {
+export function AiUsersSettings({ selectedUser }: { selectedUser?: string | null } = {}) {
   const { isActive } = useSpacetimeDB();
-  const { profiles } = useAiUserProfiles();
+  const { profiles, isReady } = useAiUserProfiles();
+  const visibleProfiles = selectedUser == null ? profiles : profiles.filter(p => String(p.aiUserId) === selectedUser);
   const [memories] = useTable(tables.ai_user_memory);
   const provisionMemory = useProvisionAiUserMemory();
   const disableMemory = useDisableAiUserMemory();
@@ -1415,6 +1435,7 @@ export function AiUsersSettings() {
 
   return (
     <section className="mb-10">
+      {selectedUser != null && <Link href={settingsHref("ai-users")} className="mb-4 inline-block text-sm text-neutral-500 hover:underline">← AI users</Link>}
       <div className="flex items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-medium text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
@@ -1422,7 +1443,7 @@ export function AiUsersSettings() {
           </h2>
           <WorkerStatusBadge />
         </div>
-        {isActive && !addOpen && (
+        {isActive && selectedUser == null && !addOpen && (
           <button
             type="button"
             onClick={() => {
@@ -1444,7 +1465,9 @@ export function AiUsersSettings() {
         <>
           {addOpen && <CreateAiUserForm onDone={() => setAddOpen(false)} />}
 
-          {profiles.length === 0 ? (
+          {selectedUser != null && !visibleProfiles.length ? (
+            <p className="text-sm">{isReady ? "AI user unavailable." : "Loading AI user…"}</p>
+          ) : profiles.length === 0 ? (
             !addOpen && (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 No AI users in this workspace yet. Use “Add AI user” to create one.
@@ -1452,9 +1475,10 @@ export function AiUsersSettings() {
             )
           ) : (
             <ul>
-              {profiles.map((p) => (
+              {visibleProfiles.map((p) => (
                 <AiUserRowEditor
                   key={p.aiUserId.toString()}
+                  open={selectedUser != null}
                   profile={p}
                   hasMemory={memoryRowFor(p.aiUserId) !== undefined}
                   memoryRootPageId={memoryRowFor(p.aiUserId)?.rootPageId}

@@ -23,4 +23,5 @@ export default __t.row({
   updatedAt: __t.timestamp().name("updated_at"),
   systemPrompt: __t.option(__t.string()).name("system_prompt"),
   inferenceBackendJson: __t.option(__t.string()).name("inference_backend_json"),
+  narrationVoice: __t.option(__t.string()).name("narration_voice"),
 });

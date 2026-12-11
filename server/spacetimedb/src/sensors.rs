@@ -356,19 +356,7 @@ pub fn run_schema_consistency_sensor(ctx: &ReducerContext) -> Result<(), String>
             continue;
         };
 
-        let actual_tag = match &ppv.value {
-            PropertyValue::Text(_) => PropertyType::Text,
-            PropertyValue::Number(_) => PropertyType::Number,
-            PropertyValue::Date(_) => PropertyType::Date,
-            PropertyValue::Select(_) => PropertyType::Select,
-            PropertyValue::MultiSelect(_) => PropertyType::MultiSelect,
-            PropertyValue::Relation(_) => PropertyType::Relation,
-            PropertyValue::Checkbox(_) => PropertyType::Checkbox,
-            PropertyValue::Url(_) => PropertyType::Url,
-            PropertyValue::Person(_) => PropertyType::Person,
-            PropertyValue::Ai(_) => PropertyType::Ai,
-            PropertyValue::File(_) => PropertyType::File,
-        };
+        let actual_tag = ppv.value.property_type();
 
         if &actual_tag != expected {
             upsert_finding(

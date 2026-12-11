@@ -6,17 +6,17 @@ import { formatBytes } from "@/src/lib/formatBytes";
 
 /**
  * Workspace storage usage: used vs quota, read from the deployment's blob
- * API (`GET /api/workspaces/:slug/blobs`). Renders nothing when the
- * endpoint isn't available (e.g. a deployment without blob accounting).
+ * API (`GET /api/workspaces/:slug/blobs`). Some deployments do not expose storage accounting.
  */
 
 type Usage = { usedBytes: number; quotaBytes: number };
 
 export function StorageUsagePanel() {
   const slug = usePearWorkspaceSlug();
-  const [usage, setUsage] = useState<Usage | null>(null);
+  const [usage, setUsage] = useState<Usage | null | undefined>(undefined);
 
   useEffect(() => {
+    setUsage(undefined);
     if (!slug) return;
     let cancelled = false;
     (async () => {
@@ -25,14 +25,16 @@ export function StorageUsagePanel() {
           `/api/workspaces/${encodeURIComponent(slug)}/blobs?limit=1`,
           { cache: "no-store" },
         );
-        if (!res.ok) return;
+        if (!res.ok) throw new Error("Storage usage unavailable");
         const data = (await res.json()) as Partial<Usage>;
         if (cancelled) return;
         if (typeof data.usedBytes === "number" && typeof data.quotaBytes === "number") {
           setUsage({ usedBytes: data.usedBytes, quotaBytes: data.quotaBytes });
+        } else {
+          setUsage(null);
         }
       } catch {
-        // No blob accounting on this deployment — stay hidden.
+        if (!cancelled) setUsage(null);
       }
     })();
     return () => {
@@ -40,7 +42,14 @@ export function StorageUsagePanel() {
     };
   }, [slug]);
 
-  if (!usage || usage.quotaBytes <= 0) return null;
+  if (!usage || usage.quotaBytes <= 0) return (
+    <section>
+      <h2 className="mb-2 text-sm font-semibold">Storage</h2>
+      <p role="status" className="text-sm text-neutral-500 dark:text-neutral-400">
+        {slug && usage === undefined ? "Loading storage usage…" : "Storage usage is unavailable for this workspace."}
+      </p>
+    </section>
+  );
 
   const pct = Math.min(100, (usage.usedBytes / usage.quotaBytes) * 100);
   const nearFull = pct >= 90;

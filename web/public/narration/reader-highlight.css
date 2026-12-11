@@ -1,0 +1,16 @@
+::highlight(pear-read-aloud) {
+  background-color: #ffdf85;
+  color: #352600;
+}
+
+[data-pear-reading] {
+  outline: 2px solid #ca8a04;
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  ::highlight(pear-read-aloud) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}

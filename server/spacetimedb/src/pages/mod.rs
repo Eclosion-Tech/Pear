@@ -562,6 +562,22 @@ pub fn delete_page_subtree(ctx: &ReducerContext, page_id: u64) -> Result<(), Str
 }
 
 #[reducer]
+pub fn delete_selected_pages(
+    ctx: &ReducerContext,
+    page_ids: Vec<u64>,
+    include_descendants: bool,
+) -> Result<(), String> {
+    for id in page_ids {
+        if include_descendants {
+            delete_page_subtree(ctx, id)?;
+        } else {
+            delete_page(ctx, id)?;
+        }
+    }
+    Ok(())
+}
+
+#[reducer]
 pub fn restore_page(ctx: &ReducerContext, page_id: u64) -> Result<(), String> {
     require_page_write(ctx, page_id)?;
     let page = ctx.db.page().id().find(page_id).ok_or("Page not found")?;

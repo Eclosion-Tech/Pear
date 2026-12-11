@@ -52,6 +52,18 @@
   padding-left: 5rem;
 }
 
+@media (max-width: 767px) {
+  .pulp-composition-editor {
+    /* Keep the two block handles reachable on a phone. */
+    padding-left: 3rem;
+  }
+
+  [data-composition-layout="continuous"] .pulp-composition-editor {
+    /* Continuous layout adds a source marker beside the handles. */
+    padding-left: 5rem;
+  }
+}
+
 [data-composition-layout="continuous"] [data-reference-block] {
   position: relative;
   margin: 0!important;

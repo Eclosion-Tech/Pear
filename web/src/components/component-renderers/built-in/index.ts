@@ -13,6 +13,7 @@ import { PageLinkRenderer } from "./PageLink";
 import { ConversationRenderer } from "./Conversation";
 import { AudioRenderer } from "./Audio";
 import { FormRenderer } from "./Form";
+import { DatabaseViewBlock } from "../DatabaseViewBlock";
 import { DataBoundPlaceholder } from "./DataBoundPlaceholder";
 import { TrellisPagePanelRenderer } from "../TrellisPagePanel";
 import { MarkdownTableRenderer } from "./MarkdownTable";
@@ -51,7 +52,7 @@ export function registerPearBuiltinRenderers(): void {
   registerRenderer("ChecklistItem", ChecklistItemRenderer);
   registerRenderer("MarkdownTable", MarkdownTableRenderer);
 
-  registerRenderer("Table", DataBoundPlaceholder);
+  registerRenderer("Table", DatabaseViewBlock);
   registerRenderer("Card", DataBoundPlaceholder);
   registerRenderer("List", DataBoundPlaceholder);
 }

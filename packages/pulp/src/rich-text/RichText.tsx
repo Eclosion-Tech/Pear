@@ -168,6 +168,7 @@ function EditableRichText({
   const state = tree.yjs.get(node.id);
   const {
     insertBlock,
+    pasteBlocks,
     deleteBlock,
     moveBlock,
     saveYjsState,
@@ -382,12 +383,32 @@ function EditableRichText({
     if (blocks.length < 2) return false;
 
     const hostEmpty = view.state.doc.textContent.trim().length === 0;
+    const siblingCount = tree.byParent.get(node.parentId)?.length ?? 0;
+    const replaceAnchor = hostEmpty && siblingCount > 1;
+    if (pasteBlocks) {
+      void pasteBlocks({
+        afterId: node.id,
+        replaceAnchor,
+        blocks: blocks.map(block => ({
+          componentType: block.componentType,
+          propsJson: JSON.stringify(block.props),
+          yjsState: tree.defs.get(block.componentType)?.hasYjsState
+            ? Y.encodeStateAsUpdate(block.doc)
+            : undefined,
+        })),
+      }).then(ids => {
+        const last = ids[ids.length - 1];
+        if (last != null && (view.hasFocus() || document.activeElement === document.body)) {
+          focus.requestFocus(last, "end");
+        }
+      }).catch(error => console.warn("[pulp] Paste failed", error));
+      return true;
+    }
     insertBlocksAfter(node, blocks, { insertBlock }, focus, tree);
 
     // Pasting into an empty line with siblings: drop the empty host so the
     // pasted blocks take its place (mirrors the slash-insert behavior).
-    const siblingCount = tree.byParent.get(node.parentId)?.length ?? 0;
-    if (hostEmpty && siblingCount > 1) removeSelf();
+    if (replaceAnchor) removeSelf();
     return true;
   };
 

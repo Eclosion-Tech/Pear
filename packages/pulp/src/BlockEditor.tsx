@@ -69,7 +69,7 @@ export function BlockEditor() {
 }
 
 function BlockSurface({ tree }: { tree: BlockTree }) {
-  const { moveBlock, deleteBlock } = usePulp();
+  const { moveBlock, deleteBlock, setBlocksDeleted } = usePulp();
   const selection = useSurfaceSelection();
   const { controller, selectedIds, getRects } = selection;
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -176,13 +176,13 @@ function BlockSurface({ tree }: { tree: BlockTree }) {
         controller.clear();
       } else if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
-        deleteBlocks(selectedIds, deleteBlock);
+        deleteBlocks(selectedIds, deleteBlock, setBlocksDeleted);
         controller.clear();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedIds, controller, deleteBlock]);
+  }, [selectedIds, controller, deleteBlock, setBlocksDeleted]);
 
   return (
     <div ref={surfaceRef} onPointerDownCapture={onTextPointerDown}

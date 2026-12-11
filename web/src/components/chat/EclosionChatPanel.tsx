@@ -124,7 +124,7 @@ export function EclosionChatPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-neutral-200 px-3 py-2 text-sm dark:border-neutral-800">
+      <header className="flex flex-wrap items-center justify-between gap-1 border-b border-neutral-200 px-3 py-2 text-sm dark:border-neutral-800">
         <div className="flex items-center gap-2">
           {conversation ? (
             <button
@@ -180,7 +180,7 @@ export function EclosionChatPanel({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+            className="max-md:min-h-11 max-md:min-w-11 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
           >
             ✕
           </button>

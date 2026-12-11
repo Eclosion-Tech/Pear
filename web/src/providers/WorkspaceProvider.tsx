@@ -1,5 +1,7 @@
 "use client";
 
+import { NarrationDownloadToast } from "../components/NarrationDownloadToast";
+
 import {
   createContext,
   useCallback,
@@ -167,7 +169,12 @@ export function WorkspaceProvider({
     ]
   );
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  return (
+    <WorkspaceContext.Provider value={value}>
+      {children}
+      <NarrationDownloadToast />
+    </WorkspaceContext.Provider>
+  );
 }
 
 export function useWorkspace(): WorkspaceContextValue {

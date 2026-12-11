@@ -1,16 +1,15 @@
 "use client";
 
-import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useTable } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
-import type { PageContent } from "@/src/module_bindings/types";
-import { useScopedTable } from "@/src/hooks/useScopedTable";
-import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree, useChildPages } from "@/src/hooks/usePages";
+import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
+import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
 import { EmojiPicker } from "./EmojiPicker";
+import { PageListenButton, PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
-import { PageTemplatePicker } from "./PageTemplatePicker";
 import { PageMoreMenu } from "./PageMoreMenu";
 import { PageAccessMenu } from "./PageAccessMenu";
 import { PageHistoryPanel } from "./PageHistoryPanel";
@@ -19,9 +18,9 @@ import { Breadcrumb } from "./Breadcrumb";
 import { useDatabaseSchema, usePropertyDefinitions } from "@/src/hooks/useDatabase";
 import { clearIdbCache, clearIdbCacheForPage } from "@/src/lib/spacetime";
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
-import { usePageAncestors } from "@/src/hooks/usePages";
+import { pageAncestors } from "@/src/hooks/usePages";
 import { useWorkspaceAiPanel } from "@/src/components/WorkspaceShell";
-import { usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
+import { usePageWidth, usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
 
 import { trackPageScroll } from "@/src/lib/pageScrollRestoration";
 
@@ -43,17 +42,11 @@ export function DocPage({ page }: DocPageProps) {
   const deletePage = useDeletePageSubtree();
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
-  // Scoped by raw SQL (14384): the SDK 2.0.3 query builder renders the
-  // camelCase accessor (`pageId`) instead of the server column (`page_id`),
-  // so typed `.where()` scoping fails — useScopedTable subscribes with
-  // server-name SQL and falls back to the full table if the query is
-  // rejected.
-  const { rows: contents } = useScopedTable<PageContent>(
-    tables.page_content,
-    `SELECT * FROM page_content WHERE page_id = ${page.id}`,
-    (c) => c.pageId === page.id,
-  );
-  const content = contents.find((c) => c.pageId === page.id);
+  const [width, setWidth] = usePageWidth(idbNamespace, page.id);
+  const [readerPage, setReaderPage] = useState<bigint | null>(null);
+  const readerOpen = readerPage === page.id;
+  const editorRef = useRef<HTMLDivElement>(null);
+  const content = useLegacyPageContent(page);
 
   const [allPages] = useTable(tables.page);
   const parentPage = page.parentId != null
@@ -61,11 +54,7 @@ export function DocPage({ page }: DocPageProps) {
     : undefined;
   const parentIsDatabase = parentPage?.pageType?.tag === "Database";
 
-  const { schema } = useDatabaseSchema(parentPage?.id ?? BigInt(0));
-  const properties = usePropertyDefinitions(schema?.id ?? BigInt(0));
-
-  const { children } = useChildPages(page.id);
-  const ancestors = usePageAncestors(page.id);
+  const ancestors = useMemo(() => pageAncestors(allPages, page.id), [allPages, page.id]);
   const [title, setTitle] = useState(page.title);
   const [historyOpen, setHistoryOpen] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -103,44 +92,51 @@ export function DocPage({ page }: DocPageProps) {
       <div
         ref={scrollPane}
         data-pear-page-scroll={String(page.id)}
-        className={`flex flex-col overflow-y-auto transition-all ${historyOpen ? "flex-1 min-w-0" : "flex-1"}`}
+        className={`min-w-0 flex-1 flex-col overflow-y-auto lg:flex ${historyOpen ? "hidden" : "flex"}`}
       >
-      <div className="max-w-3xl mx-auto w-full px-8 pt-16 pb-24 flex-1">
+      <div className={`mx-auto w-full min-w-0 flex-1 px-4 pt-4 pb-24 md:pt-16 ${width === "full" ? "md:pl-24 md:pr-8 md:[&>[data-undo-surface]>.pulp-composition>.pulp-composition-editor]:-ml-20" : "max-w-3xl md:px-8"}`}>
         <Breadcrumb ancestors={ancestors} currentTitle={title} />
-        <div className="flex items-center gap-3 mb-6">
-          <button
-            ref={iconButtonRef}
-            type="button"
-            onClick={() => setEmojiPickerOpen((o) => !o)}
-            className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-            title="Change icon"
-          >
-            {page.icon ?? "📄"}
-          </button>
-          {emojiPickerOpen && (
-            <EmojiPicker
-              anchorRef={iconButtonRef}
-              currentIcon={page.icon != null ? page.icon : undefined}
-              onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
-              onClose={() => setEmojiPickerOpen(false)}
+        <div className="flex flex-wrap items-center gap-1 mb-4 md:flex-nowrap md:gap-3 md:mb-6">
+          <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:flex-1 md:gap-3">
+            <button
+              ref={iconButtonRef}
+              type="button"
+              onClick={() => setEmojiPickerOpen((o) => !o)}
+              className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              title="Change icon"
+            >
+              {page.icon ?? "📄"}
+            </button>
+            {emojiPickerOpen && (
+              <EmojiPicker
+                anchorRef={iconButtonRef}
+                currentIcon={page.icon != null ? page.icon : undefined}
+                onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
+                onClose={() => setEmojiPickerOpen(false)}
+              />
+            )}
+            <input
+              className="min-w-0 flex-1 text-2xl md:text-4xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
+              aria-label="Page title"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              onFocus={() => { titleFocusedRef.current = true; }}
+              onBlur={() => {
+                titleFocusedRef.current = false;
+                setTitle(page.title);
+              }}
+              placeholder="Untitled"
             />
-          )}
-          <input
-            className="min-w-0 flex-1 text-4xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
-            value={title}
-            onChange={(e) => handleTitleChange(e.target.value)}
-            onFocus={() => { titleFocusedRef.current = true; }}
-            onBlur={() => {
-              titleFocusedRef.current = false;
-              setTitle(page.title);
-            }}
-            placeholder="Untitled"
+          </div>
+          <PageListenButton
+            open={readerOpen}
+            onClick={() => setReaderPage(readerOpen ? null : page.id)}
           />
           <button
             onClick={() => aiPanel.togglePanelForPage(page.id)}
             title="AI jobs"
             aria-label="AI jobs"
-            className={`shrink-0 p-1.5 rounded transition-colors ${
+            className={`shrink-0 max-md:min-h-11 max-md:min-w-11 max-md:grid max-md:place-items-center p-1.5 rounded transition-colors ${
               aiPanel.isOpen && aiPanel.activePageId === page.id
                 ? "text-neutral-900 dark:text-white bg-neutral-200 dark:bg-neutral-700"
                 : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -154,7 +150,7 @@ export function DocPage({ page }: DocPageProps) {
             onClick={() => setHistoryOpen((o) => !o)}
             title="Page history"
             aria-label="Page history"
-            className={`shrink-0 p-1.5 rounded transition-colors ${
+            className={`shrink-0 max-md:min-h-11 max-md:min-w-11 max-md:grid max-md:place-items-center p-1.5 rounded transition-colors ${
               historyOpen
                 ? "text-neutral-900 dark:text-white bg-neutral-200 dark:bg-neutral-700"
                 : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -167,6 +163,8 @@ export function DocPage({ page }: DocPageProps) {
           </button>
           <PageAccessMenu key={String(page.id)} pageId={page.id} />
           <PageMoreMenu
+            fullWidth={width === "full"}
+            onToggleFullWidth={() => setWidth(width === "full" ? "standard" : "full")}
             compositionLayout={{ layout, onLayoutChange }}
             items={[
               {
@@ -194,35 +192,44 @@ export function DocPage({ page }: DocPageProps) {
             ]}
           />
         </div>
-        <PageTemplatePicker key={String(page.id)} pageId={page.id} duplicate />
-        {parentIsDatabase && properties.length > 0 && (
-          <div className="mb-6 pb-4 border-b border-neutral-100 dark:border-neutral-800">
-            <PagePropertiesPanel pageId={page.id} properties={properties} />
-          </div>
-        )}
+        {readerOpen && <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} onClose={() => setReaderPage(null)} />}
+        {parentIsDatabase && parentPage && <RowProperties pageId={page.id} databaseId={parentPage.id} />}
         {/*
           BlockNote pages lazy-migrate to ComponentTree on first open
           (`PageEditorSurface`). Batch sweep: `pnpm --filter web migrate-blocknote`.
         */}
-        <PageEditorSurface
-          page={page}
-          layout={layout}
-          onLayoutChange={onLayoutChange}
-          content={content}
-          onOpenThread={(conversationId) =>
-            aiPanel.openPanel({ pageId: page.id, conversationId })
-          }
-        />
+        <div ref={editorRef}>
+          <PageEditorSurface
+            page={page}
+            layout={layout}
+            onLayoutChange={onLayoutChange}
+            content={content}
+            onOpenThread={(conversationId) =>
+              aiPanel.openPanel({ pageId: page.id, conversationId })
+            }
+          />
+        </div>
       </div>
       </div>
       {historyOpen && (
-        <div className="w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-800">
+        <div className="w-full lg:w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-800">
           <PageHistoryPanel
             pageId={page.id}
             onClose={() => setHistoryOpen(false)}
           />
         </div>
       )}
+    </div>
+  );
+}
+
+function RowProperties({ pageId, databaseId }: { pageId: bigint; databaseId: bigint }) {
+  const { schema } = useDatabaseSchema(databaseId);
+  const properties = usePropertyDefinitions(schema?.id ?? 0n);
+  if (!properties.length) return null;
+  return (
+    <div className="mb-6 pb-4 border-b border-neutral-100 dark:border-neutral-800">
+      <PagePropertiesPanel pageId={pageId} properties={properties} />
     </div>
   );
 }

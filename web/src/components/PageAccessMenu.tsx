@@ -30,7 +30,7 @@ export function PageAccessMenu({ pageId }: { pageId: bigint }) {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? dialogId : undefined}
-        className={`shrink-0 rounded p-1.5 transition-colors ${open ? "bg-neutral-200 text-neutral-900 dark:bg-neutral-700 dark:text-white" : "text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-300"}`}
+        className={`shrink-0 max-md:grid max-md:place-items-center max-md:min-h-11 max-md:min-w-11 rounded p-1.5 transition-colors ${open ? "bg-neutral-200 text-neutral-900 dark:bg-neutral-700 dark:text-white" : "text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-300"}`}
       >
         <svg
           aria-hidden="true"

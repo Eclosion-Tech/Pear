@@ -1,0 +1,13 @@
+Kyutai Pocket TTS — English drifting (english_drifting_26-09)
+Model and pretrained speaker states: Kyutai, CC BY 4.0.
+https://huggingface.co/kyutai/pocket-tts-without-voice-cloning
+https://creativecommons.org/licenses/by/4.0/
+
+George, Mary, Jane, Fantine, Eponine and Azelma use Kyutai's enhanced VCTK
+recordings from speakers p315, p333, p339, p244, p262 and p303 respectively.
+VCTK Corpus: Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald.
+https://datashare.ed.ac.uk/handle/10283/3443 (CC BY 4.0)
+Javert and Marius use the Unmute Voice Donation Project (CC0).
+https://huggingface.co/kyutai/tts-voices
+The browser runtime quantizes the published weights during loading.
+Runtime: phonon-tts, Gradium. See the accompanying runtime licenses.

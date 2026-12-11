@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useTable } from "spacetimedb/react";
-import { tables } from "@/src/module_bindings";
+import type { Page } from "@/src/module_bindings/types";
 import type { DataSourceConfig, QueryResolver, RepeaterRow } from "@eclosion-tech/pulp";
 import { evaluatePagesQuery } from "./evaluatePagesQuery";
 
@@ -22,9 +21,7 @@ type Subscription = {
   onRows: (rows: ReadonlyArray<RepeaterRow>) => void;
 };
 
-export function usePagesQueryResolver(): QueryResolver {
-  const [pages] = useTable(tables.page);
-
+export function usePagesQueryResolver(pages: readonly Page[]): QueryResolver {
   const subsRef = useRef(new Map<number, Subscription>());
   const nextIdRef = useRef(0);
   const pagesRef = useRef(pages);

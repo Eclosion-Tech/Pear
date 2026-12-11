@@ -300,7 +300,7 @@ export function BlockThreadGutter({
       {addThreadTarget && (
         <div
           style={{ top: addThreadTarget.top }}
-          className="absolute -right-7"
+          className="absolute -right-3 md:-right-7"
           data-add-thread-pill
           onPointerEnter={cancelHoverClear}
           onPointerLeave={scheduleHoverClear}
@@ -335,7 +335,7 @@ export function BlockThreadGutter({
         </div>
       )}
       {detached.length > 0 && (
-        <div style={{ top: 0 }} className="absolute -right-7">
+        <div style={{ top: 0 }} className="absolute -right-3 md:-right-7">
           <button
             onClick={() => setOpenAnchor(detachedOpen ? null : DETACHED_KEY)}
             className="pointer-events-auto flex h-5 min-w-5 items-center justify-center gap-0.5 rounded-full bg-amber-100 px-1 text-[10px] font-medium text-amber-700 shadow-sm ring-1 ring-amber-300/50 transition-colors hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-300 dark:ring-amber-700/50 dark:hover:bg-amber-900/80"
@@ -402,7 +402,7 @@ export function BlockThreadGutter({
         const listed = revealed ? [...active, ...resolved] : active.length > 0 ? active : resolved;
 
         return (
-          <div key={anchor} style={{ top }} className="absolute -right-7">
+          <div key={anchor} style={{ top }} className="absolute -right-3 md:-right-7">
             <button
               onClick={() => setOpenAnchor(openAnchor === anchor ? null : anchor)}
               className={`pointer-events-auto flex h-5 min-w-5 items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-medium shadow-sm ring-1 transition-colors ${

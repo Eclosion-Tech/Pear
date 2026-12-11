@@ -3,15 +3,24 @@
 import { useReducer, useTable } from "spacetimedb/react";
 import { reducers, tables } from "@/src/module_bindings";
 
+import { useScopedTable } from "@/src/hooks/useScopedTable";
+import type { AutomationEventQueue, AutomationRule } from "@/src/module_bindings/types";
+
+export function useAutomationRules() {
+  return useScopedTable<AutomationRule>(tables.automation_rule, "SELECT * FROM automation_rule", () => true);
+}
+
 export function useAutomationControlData() {
-  const [rules, isReady] = useTable(tables.automation_rule);
+  const { rows: rules, ready: isReady } = useAutomationRules();
   const [actions] = useTable(tables.automation_action);
   const [conditions] = useTable(tables.automation_condition);
   const [capabilities] = useTable(tables.automation_capability);
-  const [events] = useTable(tables.automation_event_queue);
+  const { rows: events, ready: eventsReady } = useScopedTable<AutomationEventQueue>(
+    tables.automation_event_queue, "SELECT * FROM automation_event_queue", () => true,
+  );
   const [runLogs] = useTable(tables.automation_run_log);
 
-  return { rules, actions, conditions, capabilities, events, runLogs, isReady };
+  return { rules, actions, conditions, capabilities, events, runLogs, isReady, eventsReady };
 }
 
 export function useValidateAutomation() {

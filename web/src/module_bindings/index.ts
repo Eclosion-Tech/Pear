@@ -46,13 +46,18 @@ import AppendBridgeCommandChunkReducer from "./append_bridge_command_chunk_reduc
 import AppendPageDocReducer from "./append_page_doc_reducer";
 import AppendProtectedMailDerivationReducer from "./append_protected_mail_derivation_reducer";
 import AppendProtectedMailMessageReducer from "./append_protected_mail_message_reducer";
+import ApplyGoogleCalendarEventsReducer from "./apply_google_calendar_events_reducer";
+import ApplyIdentifiedCalendarEventsReducer from "./apply_identified_calendar_events_reducer";
+import ApplyTimedCalendarEventsReducer from "./apply_timed_calendar_events_reducer";
 import ApproveProtectedMailInstructionReducer from "./approve_protected_mail_instruction_reducer";
 import ArchiveComponentTemplateReducer from "./archive_component_template_reducer";
 import AuthorizeMailTriageReducer from "./authorize_mail_triage_reducer";
 import AwaitBridgeCommandConfirmationReducer from "./await_bridge_command_confirmation_reducer";
 import BlockProtectedMailContextReducer from "./block_protected_mail_context_reducer";
+import BrowseGoogleCalendarsReducer from "./browse_google_calendars_reducer";
 import CancelExtensionInstallReducer from "./cancel_extension_install_reducer";
 import CheckpointMailSyncReducer from "./checkpoint_mail_sync_reducer";
+import ClaimGoogleCalendarReducer from "./claim_google_calendar_reducer";
 import ClaimMailSyncReducer from "./claim_mail_sync_reducer";
 import ClaimNotionImportJobReducer from "./claim_notion_import_job_reducer";
 import ClaimTaskReducer from "./claim_task_reducer";
@@ -70,6 +75,7 @@ import CompleteNotionImportJobReducer from "./complete_notion_import_job_reducer
 import ConfigureProtectedMailProcessorReducer from "./configure_protected_mail_processor_reducer";
 import ConfirmBridgeCommandReducer from "./confirm_bridge_command_reducer";
 import ConfirmExtensionInstallReducer from "./confirm_extension_install_reducer";
+import ConnectGoogleCalendarReducer from "./connect_google_calendar_reducer";
 import CreateAiUserReducer from "./create_ai_user_reducer";
 import CreateAiUserRoutineReducer from "./create_ai_user_routine_reducer";
 import CreateAiUserRoutineCronReducer from "./create_ai_user_routine_cron_reducer";
@@ -78,10 +84,12 @@ import CreateApiEndpointKeyReducer from "./create_api_endpoint_key_reducer";
 import CreateApiFieldMappingReducer from "./create_api_field_mapping_reducer";
 import CreateAttachmentReducer from "./create_attachment_reducer";
 import CreateAutomationDraftReducer from "./create_automation_draft_reducer";
+import CreateCombinedCalendarViewReducer from "./create_combined_calendar_view_reducer";
 import CreateComponentTreePageReducer from "./create_component_tree_page_reducer";
 import CreateConversationReducer from "./create_conversation_reducer";
 import CreateDatabaseRowReducer from "./create_database_row_reducer";
 import CreateDatabaseSchemaReducer from "./create_database_schema_reducer";
+import CreateGoogleEventReducer from "./create_google_event_reducer";
 import CreateJobReducer from "./create_job_reducer";
 import CreateLocalUserReducer from "./create_local_user_reducer";
 import CreateMailConnectionReducer from "./create_mail_connection_reducer";
@@ -94,6 +102,7 @@ import CreateReviewAgentBindingReducer from "./create_review_agent_binding_reduc
 import CreateSensorTriageRoutineReducer from "./create_sensor_triage_routine_reducer";
 import CreateTrellisPanelReducer from "./create_trellis_panel_reducer";
 import CreateViewReducer from "./create_view_reducer";
+import CreateViewRowReducer from "./create_view_row_reducer";
 import DeleteAiUserReducer from "./delete_ai_user_reducer";
 import DeleteAiUserRoutineReducer from "./delete_ai_user_routine_reducer";
 import DeleteApiEndpointReducer from "./delete_api_endpoint_reducer";
@@ -109,10 +118,12 @@ import DeletePageReducer from "./delete_page_reducer";
 import DeletePageSubtreeReducer from "./delete_page_subtree_reducer";
 import DeletePropertyReducer from "./delete_property_reducer";
 import DeleteReviewAgentBindingReducer from "./delete_review_agent_binding_reducer";
+import DeleteSelectedPagesReducer from "./delete_selected_pages_reducer";
 import DeleteViewReducer from "./delete_view_reducer";
 import DenyBridgeCommandReducer from "./deny_bridge_command_reducer";
 import DisableAiUserMemoryReducer from "./disable_ai_user_memory_reducer";
 import DisableAutomationReducer from "./disable_automation_reducer";
+import DisconnectGoogleCalendarReducer from "./disconnect_google_calendar_reducer";
 import DraftProtectedMailInstructionReducer from "./draft_protected_mail_instruction_reducer";
 import DraftProtectedMailInstructionFromDerivationReducer from "./draft_protected_mail_instruction_from_derivation_reducer";
 import EmptyTrashReducer from "./empty_trash_reducer";
@@ -121,10 +132,14 @@ import EnqueueBridgeCommandReducer from "./enqueue_bridge_command_reducer";
 import EnqueueBridgeHarnessReducer from "./enqueue_bridge_harness_reducer";
 import EnqueueBridgeInferenceReducer from "./enqueue_bridge_inference_reducer";
 import ExpireBridgeApprovalReducer from "./expire_bridge_approval_reducer";
+import FailGoogleCalendarReducer from "./fail_google_calendar_reducer";
 import FailNotionImportJobReducer from "./fail_notion_import_job_reducer";
 import FailTaskReducer from "./fail_task_reducer";
 import FindOrCreateAiDmReducer from "./find_or_create_ai_dm_reducer";
 import FindOrCreateDmReducer from "./find_or_create_dm_reducer";
+import FinishCalendarChangeReducer from "./finish_calendar_change_reducer";
+import FinishCalendarDraftReducer from "./finish_calendar_draft_reducer";
+import FinishGoogleCalendarReducer from "./finish_google_calendar_reducer";
 import FinishMailSyncReducer from "./finish_mail_sync_reducer";
 import FinishProtectedMailDiscoveryDispatchReducer from "./finish_protected_mail_discovery_dispatch_reducer";
 import FinishProtectedMailReadDispatchReducer from "./finish_protected_mail_read_dispatch_reducer";
@@ -164,9 +179,11 @@ import MarkBridgeCommandRunningReducer from "./mark_bridge_command_running_reduc
 import MarkConversationReadReducer from "./mark_conversation_read_reducer";
 import MergeAiUsersReducer from "./merge_ai_users_reducer";
 import MigratePageToComponentTreeReducer from "./migrate_page_to_component_tree_reducer";
+import MoveCalendarRowReducer from "./move_calendar_row_reducer";
 import MoveComponentReducer from "./move_component_reducer";
 import MovePageReducer from "./move_page_reducer";
 import NarrowProtectedMailSourcePolicyReducer from "./narrow_protected_mail_source_policy_reducer";
+import OfferGoogleCalendarsReducer from "./offer_google_calendars_reducer";
 import OpenBridgeSessionReducer from "./open_bridge_session_reducer";
 import PairBridgeDeviceReducer from "./pair_bridge_device_reducer";
 import ProcessAutomationEventReducer from "./process_automation_event_reducer";
@@ -175,6 +192,7 @@ import PromoteToInstructionReducer from "./promote_to_instruction_reducer";
 import ProvisionAiUserMemoryReducer from "./provision_ai_user_memory_reducer";
 import PublishComponentTemplateReducer from "./publish_component_template_reducer";
 import PublishExtensionReducer from "./publish_extension_reducer";
+import PublishGoogleCalendarHostReducer from "./publish_google_calendar_host_reducer";
 import PublishMailEncryptionKeyReducer from "./publish_mail_encryption_key_reducer";
 import PurgePageReducer from "./purge_page_reducer";
 import RecordAiEvaluationReducer from "./record_ai_evaluation_reducer";
@@ -202,6 +220,8 @@ import ReportExtensionRuntimeHealthReducer from "./report_extension_runtime_heal
 import ReportProtectedMailInferenceOutcomeReducer from "./report_protected_mail_inference_outcome_reducer";
 import RequestHumanInputReducer from "./request_human_input_reducer";
 import RequestPageAccessReducer from "./request_page_access_reducer";
+import RescheduleGoogleEventReducer from "./reschedule_google_event_reducer";
+import ResetGoogleCalendarCursorReducer from "./reset_google_calendar_cursor_reducer";
 import ResolveBridgeApprovalReducer from "./resolve_bridge_approval_reducer";
 import ResolvePageAccessRequestReducer from "./resolve_page_access_request_reducer";
 import ResolveStructuralFindingReducer from "./resolve_structural_finding_reducer";
@@ -230,17 +250,22 @@ import RunOrphanDetectorReducer from "./run_orphan_detector_reducer";
 import RunPendingMigrationsReducer from "./run_pending_migrations_reducer";
 import RunRelationalIntegritySensorReducer from "./run_relational_integrity_sensor_reducer";
 import RunSchemaConsistencySensorReducer from "./run_schema_consistency_sensor_reducer";
+import SaveCalendarSourceReducer from "./save_calendar_source_reducer";
 import SaveComponentYjsStateReducer from "./save_component_yjs_state_reducer";
+import SaveGoogleCalendarGrantReducer from "./save_google_calendar_grant_reducer";
 import SaveYjsStateReducer from "./save_yjs_state_reducer";
 import SeedAgentInstructionPropertyReducer from "./seed_agent_instruction_property_reducer";
 import SeedBuiltinExtensionsReducer from "./seed_builtin_extensions_reducer";
 import SeedSensorRegistryReducer from "./seed_sensor_registry_reducer";
+import SelectGoogleCalendarReducer from "./select_google_calendar_reducer";
+import SelectGoogleCalendarsReducer from "./select_google_calendars_reducer";
 import SendAddressedMessageReducer from "./send_addressed_message_reducer";
 import SendMessageReducer from "./send_message_reducer";
 import SendUserMessageReducer from "./send_user_message_reducer";
 import SetAiUserApiKeyReducer from "./set_ai_user_api_key_reducer";
 import SetAiUserInferenceBackendReducer from "./set_ai_user_inference_backend_reducer";
 import SetAiUserModelReducer from "./set_ai_user_model_reducer";
+import SetAiUserNarrationVoiceReducer from "./set_ai_user_narration_voice_reducer";
 import SetAiUserRoutineEnabledReducer from "./set_ai_user_routine_enabled_reducer";
 import SetAiUserSerperApiKeyReducer from "./set_ai_user_serper_api_key_reducer";
 import SetAiUserToolSecretsJsonReducer from "./set_ai_user_tool_secrets_json_reducer";
@@ -256,6 +281,7 @@ import SetConversationModelReducer from "./set_conversation_model_reducer";
 import SetConversationVisibilityReducer from "./set_conversation_visibility_reducer";
 import SetDefaultViewReducer from "./set_default_view_reducer";
 import SetExtensionEnabledReducer from "./set_extension_enabled_reducer";
+import SetGoogleCalendarEnabledReducer from "./set_google_calendar_enabled_reducer";
 import SetMailConnectionEnabledReducer from "./set_mail_connection_enabled_reducer";
 import SetMcpServerApiKeyReducer from "./set_mcp_server_api_key_reducer";
 import SetMessageComponentTreeReducer from "./set_message_component_tree_reducer";
@@ -263,6 +289,7 @@ import SetMessageFeedbackReducer from "./set_message_feedback_reducer";
 import SetMessagePageComponentReducer from "./set_message_page_component_reducer";
 import SetOidcTrustPolicyReducer from "./set_oidc_trust_policy_reducer";
 import SetPageAccessRuleReducer from "./set_page_access_rule_reducer";
+import SetPageBlocksDeletedReducer from "./set_page_blocks_deleted_reducer";
 import SetPageEmbeddingReducer from "./set_page_embedding_reducer";
 import SetPageHiddenReducer from "./set_page_hidden_reducer";
 import SetPropertyValueReducer from "./set_property_value_reducer";
@@ -315,6 +342,7 @@ import * as BeginProtectedMailInferenceDispatchProcedure from "./begin_protected
 import * as BeginProtectedMailReadDispatchProcedure from "./begin_protected_mail_read_dispatch_procedure";
 import * as BeginProtectedMailSparseReadDispatchProcedure from "./begin_protected_mail_sparse_read_dispatch_procedure";
 import * as CompleteProtectedMailDiscoveryProcedure from "./complete_protected_mail_discovery_procedure";
+import * as PastePageBlocksProcedure from "./paste_page_blocks_procedure";
 import * as ReadProtectedMailResultProcedure from "./read_protected_mail_result_procedure";
 import * as ReviewProtectedMailConnectorSelectionProcedure from "./review_protected_mail_connector_selection_procedure";
 import * as ReviewProtectedMailDiscoveryProcedure from "./review_protected_mail_discovery_procedure";
@@ -353,6 +381,11 @@ import BridgeDeviceAllowlistRow from "./bridge_device_allowlist_table";
 import BridgeDeviceCapabilityRow from "./bridge_device_capability_table";
 import BridgeDeviceGrantRow from "./bridge_device_grant_table";
 import BridgeDeviceSummaryRow from "./bridge_device_summary_table";
+import CalendarChangeRow from "./calendar_change_table";
+import CalendarDraftRow from "./calendar_draft_table";
+import CalendarOccurrenceRow from "./calendar_occurrence_table";
+import CalendarSlotRow from "./calendar_slot_table";
+import CalendarSourceRow from "./calendar_source_table";
 import ComponentNodeRow from "./component_node_table";
 import ComponentTypeDefinitionRow from "./component_type_definition_table";
 import ComponentYjsStateRow from "./component_yjs_state_table";
@@ -365,6 +398,8 @@ import DatabaseSchemaRow from "./database_schema_table";
 import DatabaseViewRow from "./database_view_table";
 import ExtensionManifestRow from "./extension_manifest_table";
 import ExtensionRuntimeHealthRow from "./extension_runtime_health_table";
+import GoogleCalendarConnectionRow from "./google_calendar_connection_table";
+import GoogleCalendarHostRow from "./google_calendar_host_table";
 import HarnessTemplateRow from "./harness_template_table";
 import HumanInputRequestRow from "./human_input_request_table";
 import IdCounterRow from "./id_counter_table";
@@ -807,6 +842,67 @@ const tablesSchema = __schema({
       { name: 'bridge_device_summary_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, BridgeDeviceSummaryRow),
+  calendar_change: __table({
+    name: 'calendar_change',
+    indexes: [
+      { name: 'page_id', algorithm: 'btree', columns: [
+        'pageId',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_change_page_id_key', constraint: 'unique', columns: ['pageId'] },
+    ],
+  }, CalendarChangeRow),
+  calendar_draft: __table({
+    name: 'calendar_draft',
+    indexes: [
+      { name: 'connection_id', algorithm: 'btree', columns: [
+        'connectionId',
+      ] },
+      { name: 'key', algorithm: 'btree', columns: [
+        'key',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_draft_key_key', constraint: 'unique', columns: ['key'] },
+    ],
+  }, CalendarDraftRow),
+  calendar_occurrence: __table({
+    name: 'calendar_occurrence',
+    indexes: [
+      { name: 'page_id', algorithm: 'btree', columns: [
+        'pageId',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_occurrence_page_id_key', constraint: 'unique', columns: ['pageId'] },
+    ],
+  }, CalendarOccurrenceRow),
+  calendar_slot: __table({
+    name: 'calendar_slot',
+    indexes: [
+      { name: 'connection_id', algorithm: 'btree', columns: [
+        'connectionId',
+      ] },
+      { name: 'page_id', algorithm: 'btree', columns: [
+        'pageId',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_slot_page_id_key', constraint: 'unique', columns: ['pageId'] },
+    ],
+  }, CalendarSlotRow),
+  calendar_source: __table({
+    name: 'calendar_source',
+    indexes: [
+      { name: 'id', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_source_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, CalendarSourceRow),
   component_node: __table({
     name: 'component_node',
     indexes: [
@@ -987,6 +1083,28 @@ const tablesSchema = __schema({
       { name: 'extension_runtime_health_installed_extension_id_key', constraint: 'unique', columns: ['installedExtensionId'] },
     ],
   }, ExtensionRuntimeHealthRow),
+  google_calendar_connection: __table({
+    name: 'google_calendar_connection',
+    indexes: [
+      { name: 'id', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'google_calendar_connection_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, GoogleCalendarConnectionRow),
+  google_calendar_host: __table({
+    name: 'google_calendar_host',
+    indexes: [
+      { name: 'id', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'google_calendar_host_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, GoogleCalendarHostRow),
   harness_template: __table({
     name: 'harness_template',
     indexes: [
@@ -1573,13 +1691,18 @@ const reducersSchema = __reducers(
   __reducerSchema("append_page_doc", AppendPageDocReducer),
   __reducerSchema("append_protected_mail_derivation", AppendProtectedMailDerivationReducer),
   __reducerSchema("append_protected_mail_message", AppendProtectedMailMessageReducer),
+  __reducerSchema("apply_google_calendar_events", ApplyGoogleCalendarEventsReducer),
+  __reducerSchema("apply_identified_calendar_events", ApplyIdentifiedCalendarEventsReducer),
+  __reducerSchema("apply_timed_calendar_events", ApplyTimedCalendarEventsReducer),
   __reducerSchema("approve_protected_mail_instruction", ApproveProtectedMailInstructionReducer),
   __reducerSchema("archive_component_template", ArchiveComponentTemplateReducer),
   __reducerSchema("authorize_mail_triage", AuthorizeMailTriageReducer),
   __reducerSchema("await_bridge_command_confirmation", AwaitBridgeCommandConfirmationReducer),
   __reducerSchema("block_protected_mail_context", BlockProtectedMailContextReducer),
+  __reducerSchema("browse_google_calendars", BrowseGoogleCalendarsReducer),
   __reducerSchema("cancel_extension_install", CancelExtensionInstallReducer),
   __reducerSchema("checkpoint_mail_sync", CheckpointMailSyncReducer),
+  __reducerSchema("claim_google_calendar", ClaimGoogleCalendarReducer),
   __reducerSchema("claim_mail_sync", ClaimMailSyncReducer),
   __reducerSchema("claim_notion_import_job", ClaimNotionImportJobReducer),
   __reducerSchema("claim_task", ClaimTaskReducer),
@@ -1597,6 +1720,7 @@ const reducersSchema = __reducers(
   __reducerSchema("configure_protected_mail_processor", ConfigureProtectedMailProcessorReducer),
   __reducerSchema("confirm_bridge_command", ConfirmBridgeCommandReducer),
   __reducerSchema("confirm_extension_install", ConfirmExtensionInstallReducer),
+  __reducerSchema("connect_google_calendar", ConnectGoogleCalendarReducer),
   __reducerSchema("create_ai_user", CreateAiUserReducer),
   __reducerSchema("create_ai_user_routine", CreateAiUserRoutineReducer),
   __reducerSchema("create_ai_user_routine_cron", CreateAiUserRoutineCronReducer),
@@ -1605,10 +1729,12 @@ const reducersSchema = __reducers(
   __reducerSchema("create_api_field_mapping", CreateApiFieldMappingReducer),
   __reducerSchema("create_attachment", CreateAttachmentReducer),
   __reducerSchema("create_automation_draft", CreateAutomationDraftReducer),
+  __reducerSchema("create_combined_calendar_view", CreateCombinedCalendarViewReducer),
   __reducerSchema("create_component_tree_page", CreateComponentTreePageReducer),
   __reducerSchema("create_conversation", CreateConversationReducer),
   __reducerSchema("create_database_row", CreateDatabaseRowReducer),
   __reducerSchema("create_database_schema", CreateDatabaseSchemaReducer),
+  __reducerSchema("create_google_event", CreateGoogleEventReducer),
   __reducerSchema("create_job", CreateJobReducer),
   __reducerSchema("create_local_user", CreateLocalUserReducer),
   __reducerSchema("create_mail_connection", CreateMailConnectionReducer),
@@ -1621,6 +1747,7 @@ const reducersSchema = __reducers(
   __reducerSchema("create_sensor_triage_routine", CreateSensorTriageRoutineReducer),
   __reducerSchema("create_trellis_panel", CreateTrellisPanelReducer),
   __reducerSchema("create_view", CreateViewReducer),
+  __reducerSchema("create_view_row", CreateViewRowReducer),
   __reducerSchema("delete_ai_user", DeleteAiUserReducer),
   __reducerSchema("delete_ai_user_routine", DeleteAiUserRoutineReducer),
   __reducerSchema("delete_api_endpoint", DeleteApiEndpointReducer),
@@ -1636,10 +1763,12 @@ const reducersSchema = __reducers(
   __reducerSchema("delete_page_subtree", DeletePageSubtreeReducer),
   __reducerSchema("delete_property", DeletePropertyReducer),
   __reducerSchema("delete_review_agent_binding", DeleteReviewAgentBindingReducer),
+  __reducerSchema("delete_selected_pages", DeleteSelectedPagesReducer),
   __reducerSchema("delete_view", DeleteViewReducer),
   __reducerSchema("deny_bridge_command", DenyBridgeCommandReducer),
   __reducerSchema("disable_ai_user_memory", DisableAiUserMemoryReducer),
   __reducerSchema("disable_automation", DisableAutomationReducer),
+  __reducerSchema("disconnect_google_calendar", DisconnectGoogleCalendarReducer),
   __reducerSchema("draft_protected_mail_instruction", DraftProtectedMailInstructionReducer),
   __reducerSchema("draft_protected_mail_instruction_from_derivation", DraftProtectedMailInstructionFromDerivationReducer),
   __reducerSchema("empty_trash", EmptyTrashReducer),
@@ -1648,10 +1777,14 @@ const reducersSchema = __reducers(
   __reducerSchema("enqueue_bridge_harness", EnqueueBridgeHarnessReducer),
   __reducerSchema("enqueue_bridge_inference", EnqueueBridgeInferenceReducer),
   __reducerSchema("expire_bridge_approval", ExpireBridgeApprovalReducer),
+  __reducerSchema("fail_google_calendar", FailGoogleCalendarReducer),
   __reducerSchema("fail_notion_import_job", FailNotionImportJobReducer),
   __reducerSchema("fail_task", FailTaskReducer),
   __reducerSchema("find_or_create_ai_dm", FindOrCreateAiDmReducer),
   __reducerSchema("find_or_create_dm", FindOrCreateDmReducer),
+  __reducerSchema("finish_calendar_change", FinishCalendarChangeReducer),
+  __reducerSchema("finish_calendar_draft", FinishCalendarDraftReducer),
+  __reducerSchema("finish_google_calendar", FinishGoogleCalendarReducer),
   __reducerSchema("finish_mail_sync", FinishMailSyncReducer),
   __reducerSchema("finish_protected_mail_discovery_dispatch", FinishProtectedMailDiscoveryDispatchReducer),
   __reducerSchema("finish_protected_mail_read_dispatch", FinishProtectedMailReadDispatchReducer),
@@ -1691,9 +1824,11 @@ const reducersSchema = __reducers(
   __reducerSchema("mark_conversation_read", MarkConversationReadReducer),
   __reducerSchema("merge_ai_users", MergeAiUsersReducer),
   __reducerSchema("migrate_page_to_component_tree", MigratePageToComponentTreeReducer),
+  __reducerSchema("move_calendar_row", MoveCalendarRowReducer),
   __reducerSchema("move_component", MoveComponentReducer),
   __reducerSchema("move_page", MovePageReducer),
   __reducerSchema("narrow_protected_mail_source_policy", NarrowProtectedMailSourcePolicyReducer),
+  __reducerSchema("offer_google_calendars", OfferGoogleCalendarsReducer),
   __reducerSchema("open_bridge_session", OpenBridgeSessionReducer),
   __reducerSchema("pair_bridge_device", PairBridgeDeviceReducer),
   __reducerSchema("process_automation_event", ProcessAutomationEventReducer),
@@ -1702,6 +1837,7 @@ const reducersSchema = __reducers(
   __reducerSchema("provision_ai_user_memory", ProvisionAiUserMemoryReducer),
   __reducerSchema("publish_component_template", PublishComponentTemplateReducer),
   __reducerSchema("publish_extension", PublishExtensionReducer),
+  __reducerSchema("publish_google_calendar_host", PublishGoogleCalendarHostReducer),
   __reducerSchema("publish_mail_encryption_key", PublishMailEncryptionKeyReducer),
   __reducerSchema("purge_page", PurgePageReducer),
   __reducerSchema("record_ai_evaluation", RecordAiEvaluationReducer),
@@ -1729,6 +1865,8 @@ const reducersSchema = __reducers(
   __reducerSchema("report_protected_mail_inference_outcome", ReportProtectedMailInferenceOutcomeReducer),
   __reducerSchema("request_human_input", RequestHumanInputReducer),
   __reducerSchema("request_page_access", RequestPageAccessReducer),
+  __reducerSchema("reschedule_google_event", RescheduleGoogleEventReducer),
+  __reducerSchema("reset_google_calendar_cursor", ResetGoogleCalendarCursorReducer),
   __reducerSchema("resolve_bridge_approval", ResolveBridgeApprovalReducer),
   __reducerSchema("resolve_page_access_request", ResolvePageAccessRequestReducer),
   __reducerSchema("resolve_structural_finding", ResolveStructuralFindingReducer),
@@ -1757,17 +1895,22 @@ const reducersSchema = __reducers(
   __reducerSchema("run_pending_migrations", RunPendingMigrationsReducer),
   __reducerSchema("run_relational_integrity_sensor", RunRelationalIntegritySensorReducer),
   __reducerSchema("run_schema_consistency_sensor", RunSchemaConsistencySensorReducer),
+  __reducerSchema("save_calendar_source", SaveCalendarSourceReducer),
   __reducerSchema("save_component_yjs_state", SaveComponentYjsStateReducer),
+  __reducerSchema("save_google_calendar_grant", SaveGoogleCalendarGrantReducer),
   __reducerSchema("save_yjs_state", SaveYjsStateReducer),
   __reducerSchema("seed_agent_instruction_property", SeedAgentInstructionPropertyReducer),
   __reducerSchema("seed_builtin_extensions", SeedBuiltinExtensionsReducer),
   __reducerSchema("seed_sensor_registry", SeedSensorRegistryReducer),
+  __reducerSchema("select_google_calendar", SelectGoogleCalendarReducer),
+  __reducerSchema("select_google_calendars", SelectGoogleCalendarsReducer),
   __reducerSchema("send_addressed_message", SendAddressedMessageReducer),
   __reducerSchema("send_message", SendMessageReducer),
   __reducerSchema("send_user_message", SendUserMessageReducer),
   __reducerSchema("set_ai_user_api_key", SetAiUserApiKeyReducer),
   __reducerSchema("set_ai_user_inference_backend", SetAiUserInferenceBackendReducer),
   __reducerSchema("set_ai_user_model", SetAiUserModelReducer),
+  __reducerSchema("set_ai_user_narration_voice", SetAiUserNarrationVoiceReducer),
   __reducerSchema("set_ai_user_routine_enabled", SetAiUserRoutineEnabledReducer),
   __reducerSchema("set_ai_user_serper_api_key", SetAiUserSerperApiKeyReducer),
   __reducerSchema("set_ai_user_tool_secrets_json", SetAiUserToolSecretsJsonReducer),
@@ -1783,6 +1926,7 @@ const reducersSchema = __reducers(
   __reducerSchema("set_conversation_visibility", SetConversationVisibilityReducer),
   __reducerSchema("set_default_view", SetDefaultViewReducer),
   __reducerSchema("set_extension_enabled", SetExtensionEnabledReducer),
+  __reducerSchema("set_google_calendar_enabled", SetGoogleCalendarEnabledReducer),
   __reducerSchema("set_mail_connection_enabled", SetMailConnectionEnabledReducer),
   __reducerSchema("set_mcp_server_api_key", SetMcpServerApiKeyReducer),
   __reducerSchema("set_message_component_tree", SetMessageComponentTreeReducer),
@@ -1790,6 +1934,7 @@ const reducersSchema = __reducers(
   __reducerSchema("set_message_page_component", SetMessagePageComponentReducer),
   __reducerSchema("set_oidc_trust_policy", SetOidcTrustPolicyReducer),
   __reducerSchema("set_page_access_rule", SetPageAccessRuleReducer),
+  __reducerSchema("set_page_blocks_deleted", SetPageBlocksDeletedReducer),
   __reducerSchema("set_page_embedding", SetPageEmbeddingReducer),
   __reducerSchema("set_page_hidden", SetPageHiddenReducer),
   __reducerSchema("set_property_value", SetPropertyValueReducer),
@@ -1844,6 +1989,7 @@ const proceduresSchema = __procedures(
   __procedureSchema("begin_protected_mail_read_dispatch", BeginProtectedMailReadDispatchProcedure.params, BeginProtectedMailReadDispatchProcedure.returnType),
   __procedureSchema("begin_protected_mail_sparse_read_dispatch", BeginProtectedMailSparseReadDispatchProcedure.params, BeginProtectedMailSparseReadDispatchProcedure.returnType),
   __procedureSchema("complete_protected_mail_discovery", CompleteProtectedMailDiscoveryProcedure.params, CompleteProtectedMailDiscoveryProcedure.returnType),
+  __procedureSchema("paste_page_blocks", PastePageBlocksProcedure.params, PastePageBlocksProcedure.returnType),
   __procedureSchema("read_protected_mail_result", ReadProtectedMailResultProcedure.params, ReadProtectedMailResultProcedure.returnType),
   __procedureSchema("review_protected_mail_connector_selection", ReviewProtectedMailConnectorSelectionProcedure.params, ReviewProtectedMailConnectorSelectionProcedure.returnType),
   __procedureSchema("review_protected_mail_discovery", ReviewProtectedMailDiscoveryProcedure.params, ReviewProtectedMailDiscoveryProcedure.returnType),

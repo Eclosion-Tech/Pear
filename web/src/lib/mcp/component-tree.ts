@@ -113,6 +113,7 @@ function decodeYjsText(data: unknown): string {
 export async function readComponentTreeDoc(
   transport: StdbTransport,
   pageId: number,
+  onBlock?: (id: number, markdown: string) => void,
 ): Promise<string | undefined> {
   const nodes = await selectSurfaceNodes(transport, pageId);
   const yjsIds = collectDocYjsIds(nodes);
@@ -121,7 +122,11 @@ export async function readComponentTreeDoc(
   }
   const texts = await readComponentTexts(transport, yjsIds);
   const references = await readPropertyReferences(transport, nodes, pageId);
-  return renderDocTree(nodes, (id) => references.has(id) ? propertyReferenceText(references.get(id)!) : texts.get(id) ?? "");
+  return renderDocTree(
+    nodes,
+    (id) => references.has(id) ? propertyReferenceText(references.get(id)!) : texts.get(id) ?? "",
+    onBlock,
+  );
 }
 
 /**

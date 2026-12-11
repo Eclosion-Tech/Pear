@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo, useCallback, type RefObject } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, type RefObject } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { databaseScrollPosition, restoreDatabaseScroll, type DatabaseScrollPosition } from "@/src/lib/databaseScroll";
+import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useTable, useSpacetimeDB } from "spacetimedb/react";
-import { tables } from "@/src/module_bindings";
+import { tables, type DbConnection } from "@/src/module_bindings";
 import {
   useChildPages,
   useCreatePage,
@@ -11,6 +14,7 @@ import {
   useCreateView,
   useSetPropertyValue,
   useDeletePage,
+  useDeleteSelectedPages,
   useUpdatePageTitle,
 } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -31,7 +35,9 @@ import {
 } from "@/src/hooks/useDatabase";
 import type { PropertyDefinitionRow } from "@/src/hooks/useDatabase";
 import { PropertyCell } from "./PropertyCell";
-import { dateOnlyKey } from "../lib/date-only";
+import { initialFilteredValue, matchesCell, inputCell, type FilterOperator, type FilterRule } from "@/src/lib/filteredRow";
+import type { PropertyValue } from "@/src/module_bindings/types";
+import { createDocumentRow } from "@/src/lib/createDocumentRow";
 import {
   buildSiblingValues,
   parseSelectConfig,
@@ -51,6 +57,8 @@ import {
   resolveDefault,
 } from "@/src/lib/propertyDefaults";
 import { RowDetailModal } from "./RowDetailModal";
+import { DatabaseLayoutPicker, databaseLayout, type DatabaseViewMode } from "./DatabaseLayoutPicker";
+import { TrellisCalendarView, type CalendarCopy, type CalendarConfig } from "./TrellisCalendarView";
 import { BoardView } from "./BoardView";
 import {
   PropertyTypePicker,
@@ -61,21 +69,6 @@ import { FloatingPopup } from "./FloatingPopup";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 
 // ──── Filter types & helpers ──────────────────────────────────────────────────
-
-type FilterOperator =
-  | "contains" | "does_not_contain"
-  | "is" | "is_not"
-  | "equals" | "not_equals" | "gt" | "gte" | "lt" | "lte"
-  | "is_empty" | "is_not_empty"
-  | "checked" | "unchecked"
-  | "before" | "after" | "on";
-
-interface FilterRule {
-  id: string;
-  propertyId: bigint | null; // null = row title
-  operator: FilterOperator;
-  value: string;
-}
 
 // ──── Sort types & helpers ────────────────────────────────────────────────────
 
@@ -188,105 +181,10 @@ function configOptions(cfg: string): string[] {
   return Array.isArray(parsed.options) ? (parsed.options as string[]) : [];
 }
 
-function isPropValueEmpty(pv: { tag: string; value: unknown }): boolean {
-  switch (pv.tag) {
-    case "Text": case "Select": case "Url":
-      return (pv.value as string).trim() === "";
-    case "MultiSelect":
-      return (pv.value as string[]).length === 0;
-    case "Relation":
-      return (pv.value as bigint[]).length === 0;
-    case "Date":
-      return (pv.value as bigint) === BigInt(0);
-    default:
-      return false;
-  }
-}
-
 type PropValRow = { pageId: bigint; propertyDefinitionId: bigint; value: { tag: string; value: unknown } };
 /** One row's property values, same element type as `usePagePropertyValues`. */
 type RowPropertyValues = ReturnType<typeof usePagePropertyValues>;
 const NO_ROW_VALUES: RowPropertyValues = [];
-
-function matchesTextOp(text: string, op: FilterOperator, value: string): boolean {
-  const t = text.toLowerCase();
-  const v = value.toLowerCase();
-  switch (op) {
-    case "contains": return t.includes(v);
-    case "does_not_contain": return !t.includes(v);
-    case "is": return t === v;
-    case "is_not": return t !== v;
-    case "is_empty": return text.trim() === "";
-    case "is_not_empty": return text.trim() !== "";
-    default: return true;
-  }
-}
-
-function matchesFilter(
-  row: PageRow,
-  filter: FilterRule,
-  valueByPageProp: ReadonlyMap<string, PropValRow>,
-  properties: PropertyDefinitionRow[],
-): boolean {
-  const { propertyId, operator, value } = filter;
-
-  if (propertyId === null) {
-    return matchesTextOp(row.title ?? "", operator, value);
-  }
-
-  const pv = valueByPageProp.get(`${row.id}|${propertyId}`);
-
-  if (operator === "is_empty") return !pv || isPropValueEmpty(pv.value);
-  if (operator === "is_not_empty") return !!pv && !isPropValueEmpty(pv.value);
-  if (!pv) return false;
-
-  const val = pv.value;
-  switch (val.tag) {
-    case "Text": case "Url":
-      return matchesTextOp(val.value as string, operator, value);
-    case "Number": {
-      const n = parseFloat(value);
-      if (isNaN(n)) return true;
-      const v2 = val.value as number;
-      if (operator === "equals") return v2 === n;
-      if (operator === "not_equals") return v2 !== n;
-      if (operator === "gt") return v2 > n;
-      if (operator === "gte") return v2 >= n;
-      if (operator === "lt") return v2 < n;
-      if (operator === "lte") return v2 <= n;
-      return true;
-    }
-    case "Select":
-      if (operator === "is") return (val.value as string) === value;
-      if (operator === "is_not") return (val.value as string) !== value;
-      return true;
-    case "MultiSelect":
-      if (operator === "contains") return (val.value as string[]).includes(value);
-      if (operator === "does_not_contain") return !(val.value as string[]).includes(value);
-      return true;
-    case "Checkbox":
-      if (operator === "checked") return val.value === true;
-      if (operator === "unchecked") return val.value === false;
-      return true;
-    case "Date": {
-      const inputTs = new Date(value).getTime();
-      if (isNaN(inputTs)) return true;
-      const rowTs = Number(val.value as bigint);
-      if (operator === "before") return rowTs < inputTs;
-      if (operator === "after") return rowTs > inputTs;
-      if (operator === "on")
-        return dateOnlyKey(rowTs) === dateOnlyKey(inputTs);
-      return true;
-    }
-    case "Relation": {
-      const linked = val.value as bigint[];
-      if (operator === "contains") return linked.some((id) => String(id) === value);
-      if (operator === "does_not_contain") return !linked.some((id) => String(id) === value);
-      return true;
-    }
-    default: return true;
-  }
-}
 
 // ─── View config (column widths) ──────────────────────────────────────────────
 
@@ -295,7 +193,8 @@ const DEFAULT_NAME_WIDTH = 224;  // w-56
 const DEFAULT_COL_WIDTH  = 160;
 const MIN_COL_WIDTH      = 60;
 
-interface ViewConfig {
+export interface ViewConfig extends CalendarConfig {
+  layout?: DatabaseViewMode;
   columnWidths?: Record<string, number>;
   boardGroupByPropertyId?: string; // property definition id as string (bigint serialization)
 }
@@ -308,18 +207,52 @@ function serializeViewConfig(cfg: ViewConfig): string {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+
+export type EmbeddedDatabaseView = {
+  layout: DatabaseViewMode;
+  overrides?: ViewConfig;
+  updateSettings: (patch: ViewConfig) => Promise<boolean> | void;
+  sourceMappings?: ReadonlyMap<string, CalendarConfig>;
+  viewId?: string;
+  columns?: string[];
+};
+
+type DatabaseReturnView = {
+  databaseKey: string;
+  href: string;
+  position: DatabaseScrollPosition;
+  viewMode: DatabaseViewMode;
+  activeFilters: FilterRule[];
+  activeSort: SortRule[];
+  filterBarOpen: boolean;
+  sortBarOpen: boolean;
+};
+
 interface GridViewProps {
   page: PageRow;
+  databaseKey: string;
+  scrollPane: HTMLElement | null;
+  embedded?: EmbeddedDatabaseView;
 }
 
-export function GridView({ page }: GridViewProps) {
+export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewProps) {
+  const router = useRouter();
+  const { slug } = useParams<{ slug?: string }>() ?? {};
+  const [returnView] = useState(() => {
+    if (typeof window === "undefined") return undefined;
+    const saved: DatabaseReturnView | undefined = window.history.state?.pearDatabaseView;
+    return saved?.databaseKey === databaseKey && saved.href === window.location.href ? saved : undefined;
+  });
   const { schema, isReady: schemaReady } = useDatabaseSchema(page.id);
   const properties = usePropertyDefinitions(schema?.id ?? BigInt(0));
   const { children: rows } = useChildPages(page.id);
   const { views, isReady: viewsReady } = useDatabaseViews(page.id);
-  const view = views[0] ?? null;
+  const view = views.find(v => String(v.id) === embedded?.viewId) ?? views.find(v => v.isDefault) ?? views[0] ?? null;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const embeddedRef = useRef(embedded);
+  embeddedRef.current = embedded;
   const defaultViewPendingRef = useRef(false);
-  const { identity } = useSpacetimeDB();
+  const { identity, getConnection, isActive } = useSpacetimeDB();
 
   const createPage = useCreatePage();
   const addProperty = useAddProperty();
@@ -332,7 +265,7 @@ export function GridView({ page }: GridViewProps) {
   // browser's brand-new-DB seeding path below. Ensure those databases still
   // receive the default view that persists board group-by and column config.
   useEffect(() => {
-    if (view) {
+    if (view || embedded) {
       defaultViewPendingRef.current = false;
       return;
     }
@@ -372,9 +305,9 @@ export function GridView({ page }: GridViewProps) {
   useEffect(() => {
     if (!view?.config) return;
     const parsed = parseViewConfig(view.config);
-    if (parsed.columnWidths) setColWidths(parsed.columnWidths);
+    setColWidths(embedded?.overrides?.columnWidths ?? parsed.columnWidths ?? {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view?.id]);
+  }, [view?.id, embedded?.overrides?.columnWidths]);
 
   // Stable drag state lives in a ref so mouse handlers don't go stale
   const dragRef = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
@@ -386,6 +319,7 @@ export function GridView({ page }: GridViewProps) {
   }
 
   function saveColWidths(widths: Record<string, number>) {
+    if (embeddedRef.current) { embeddedRef.current.updateSettings({ columnWidths: widths }); return; }
     const v = viewRef.current;
     if (!v) return;
     const existing = parseViewConfig(v.config);
@@ -450,11 +384,12 @@ export function GridView({ page }: GridViewProps) {
   localPropOrderRef.current = localPropOrder;
 
   const displayProperties = useMemo(() => {
+    if (embedded?.columns) return properties.filter(prop => embedded.columns!.includes(String(prop.id)));
     if (!localPropOrder) return properties;
     return localPropOrder
       .map((id) => properties.find((p) => p.id === id))
       .filter((p): p is NonNullable<PropertyDefinitionRow> => p != null);
-  }, [localPropOrder, properties]);
+  }, [localPropOrder, properties, embedded?.columns]);
 
   const [draggingColKey, setDraggingColKey] = useState<string | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
@@ -546,6 +481,7 @@ export function GridView({ page }: GridViewProps) {
     };
   }, []);
 
+  const [calendarCopies,setCalendarCopies]=useState<CalendarCopy[]>();
   const [selectedRow, setSelectedRow] = useState<PageRow | null>(null);
 
   // Two-phase seed for brand-new databases.
@@ -554,7 +490,7 @@ export function GridView({ page }: GridViewProps) {
   const seedingRef = useRef<"idle" | "schema-pending" | "done">("idle");
 
   useEffect(() => {
-    if (!schemaReady || schema || seedingRef.current !== "idle") return;
+    if (embedded || !schemaReady || schema || seedingRef.current !== "idle") return;
     seedingRef.current = "schema-pending";
     createSchema({ pageId: page.id, name: page.title });
     if (!defaultViewPendingRef.current) {
@@ -599,8 +535,8 @@ export function GridView({ page }: GridViewProps) {
 
   // ── Filtering ───────────────────────────────────────────────────────────────
   const [allPropertyValues] = useTable(tables.page_property_value);
-  const [activeFilters, setActiveFilters] = useState<FilterRule[]>([]);
-  const [filterBarOpen, setFilterBarOpen] = useState(false);
+  const [activeFilters, setActiveFilters] = useState<FilterRule[]>(returnView?.activeFilters ?? []);
+  const [filterBarOpen, setFilterBarOpen] = useState(returnView?.filterBarOpen ?? false);
 
   // Two indexes built in one pass so nothing below scans the whole
   // (workspace-wide) value table: per-row slices for GridRow/ListCellValue,
@@ -627,7 +563,9 @@ export function GridView({ page }: GridViewProps) {
   const filteredRows = useMemo(() => {
     if (activeFilters.length === 0) return rows;
     return rows.filter((row) =>
-      activeFilters.every((f) => matchesFilter(row, f, valueByPageProp, properties)),
+      activeFilters.every(f => matchesCell(f, f.propertyId === null
+        ? { tag: "Text", value: row.title ?? "" }
+        : valueByPageProp.get(`${row.id}|${f.propertyId}`)?.value)),
     );
   }, [rows, activeFilters, valueByPageProp, properties]);
 
@@ -666,8 +604,8 @@ export function GridView({ page }: GridViewProps) {
   // ────────────────────────────────────────────────────────────────────────────
 
   // ── Sorting ─────────────────────────────────────────────────────────────────
-  const [activeSort, setActiveSort] = useState<SortRule[]>([]);
-  const [sortBarOpen, setSortBarOpen] = useState(false);
+  const [activeSort, setActiveSort] = useState<SortRule[]>(returnView?.activeSort ?? []);
+  const [sortBarOpen, setSortBarOpen] = useState(returnView?.sortBarOpen ?? false);
 
   const sortedRows = useMemo(() => {
     if (activeSort.length === 0) return filteredRows;
@@ -698,37 +636,84 @@ export function GridView({ page }: GridViewProps) {
   // ────────────────────────────────────────────────────────────────────────────
 
   // ── View mode (grid / list) ──────────────────────────────────────────────────
-  const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
+  const [chosenMode, setViewMode] = useState<DatabaseViewMode | undefined>(returnView?.viewMode);
+  const calendarConfig = useMemo(() => ({
+    ...parseViewConfig(view?.config ?? "{}"), ...embedded?.overrides,
+    ...(embedded?.sourceMappings ? { calendarSources: [...embedded.sourceMappings.keys()] } : {}),
+  }), [view?.config, embedded?.overrides, embedded?.sourceMappings]);
+  const combinedCalendar = Array.isArray(calendarConfig.calendarSources);
+  const viewMode = embedded?.layout ?? (combinedCalendar
+    ? "calendar"
+    : chosenMode ?? databaseLayout(calendarConfig.layout, view?.viewType.tag));
+
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    const root = rootRef.current;
+    if (!root || !toolbar) return;
+    const measure = () => root.style.setProperty(
+      "--pear-database-toolbar-height", toolbar.getBoundingClientRect().height + "px",
+    );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(toolbar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--pear-database-toolbar-height");
+    };
+  }, [viewMode]);
+
+  useLayoutEffect(() => {
+    if (scrollPane && returnView && rootRef.current) return restoreDatabaseScroll(scrollPane, returnView.position, rootRef.current);
+  }, [scrollPane, returnView]);
+
+  function openRow(row: PageRow,copies?:CalendarCopy[]) {
+    setCalendarCopies(copies);
+    clearRowSelection();
+    setSelectedCells(new Set());
+    setEditingCell(null);
+    if (viewMode === "calendar" || (!embedded && window.matchMedia("(min-width: 768px)").matches)) {
+      setSelectedRow(row);
+      return;
+    }
+    openFullPage(row);
+  }
+
+  function openFullPage(row: PageRow) {
+    const snapshot: DatabaseReturnView = {
+      databaseKey,
+      href: window.location.href,
+      position: databaseScrollPosition(scrollPane, rootRef.current),
+      viewMode,
+      activeFilters,
+      activeSort,
+      filterBarOpen,
+      sortBarOpen,
+    };
+    window.history.replaceState({ ...window.history.state, pearDatabaseView: snapshot }, "");
+    router.push(blockReferenceHref({ surfaceId: row.id }, slug));
+  }
 
   // ── Row virtualization (ticket 14386) ──────────────────────────────────────
   // Windowed against DatabasePage's overflow-auto scroller: only ~a viewport
   // of <GridRow>s mounts instead of all R rows (the DOM was R×(P+2) cells).
   // Rows are ~36px (h-9); measureElement corrects for borders/zoom drift.
-  const [gridScrollEl, setGridScrollEl] = useState<HTMLElement | null>(null);
   const [gridScrollMargin, setGridScrollMargin] = useState(0);
   useEffect(() => {
-    let el: HTMLElement | null = tableRef.current?.parentElement ?? null;
-    while (el) {
-      const { overflowY } = getComputedStyle(el);
-      if (overflowY === "auto" || overflowY === "scroll") break;
-      el = el.parentElement;
-    }
-    setGridScrollEl(el);
-  }, []);
-  useEffect(() => {
-    if (!gridScrollEl || !tableRef.current) return;
+    if (!scrollPane || !tableRef.current) return;
     setGridScrollMargin(
       tableRef.current.getBoundingClientRect().top -
-        gridScrollEl.getBoundingClientRect().top +
-        gridScrollEl.scrollTop,
+        scrollPane.getBoundingClientRect().top +
+        scrollPane.scrollTop,
     );
-  }, [gridScrollEl, filterBarOpen, sortBarOpen, viewMode]);
+  }, [scrollPane, filterBarOpen, sortBarOpen, viewMode]);
   const rowVirtualizer = useVirtualizer({
     count: sortedRows.length,
-    getScrollElement: () => gridScrollEl,
+    getScrollElement: () => scrollPane,
     estimateSize: () => 36,
     overscan: 12,
     scrollMargin: gridScrollMargin,
+    enabled: viewMode === "grid",
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualPadTop =
@@ -744,6 +729,25 @@ export function GridView({ page }: GridViewProps) {
               rowVirtualizer.options.scrollMargin),
         )
       : 0;
+
+  const [newRowToFocus, setNewRowToFocus] = useState<PageRow | null>(null);
+  const [focusDetailTitle, setFocusDetailTitle] = useState(false);
+  const newRowIndex = newRowToFocus
+    ? sortedRows.findIndex(row => row.id === newRowToFocus.id)
+    : -1;
+  useLayoutEffect(() => {
+    if (!newRowToFocus || !rows.some(row => row.id === newRowToFocus.id)) return;
+    if (viewMode === "grid" && newRowIndex >= 0) {
+      rowVirtualizer.scrollToIndex(newRowIndex, { align: "center" });
+    } else {
+      // A new row may have no date, or may be hidden by the active filters.
+      setCalendarCopies(undefined);
+      setFocusDetailTitle(true);
+      setSelectedRow(newRowToFocus);
+      setNewRowToFocus(null);
+    }
+  }, [newRowToFocus, newRowIndex, rows, viewMode, rowVirtualizer]);
+  const finishNewRowFocus = useCallback(() => setNewRowToFocus(null), []);
 
   // ── Row multi-select ────────────────────────────────────────────────────────
   const [selectedRowIds, setSelectedRowIds] = useState<Set<bigint>>(new Set());
@@ -774,9 +778,21 @@ export function GridView({ page }: GridViewProps) {
     setLastSelectedRowIdx(null);
   }
 
-  function bulkDeleteRows() {
-    for (const id of selectedRowIds) deletePage({ pageId: id });
-    clearRowSelection();
+  const deleteSelectedPages = useDeleteSelectedPages();
+  const [deletingRows, setDeletingRows] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  async function bulkDeleteRows() {
+    if (deletingRows || !selectedRowIds.size) return;
+    setDeletingRows(true);
+    setDeleteError("");
+    try {
+      await deleteSelectedPages({ pageIds: [...selectedRowIds], includeDescendants: false });
+      clearRowSelection();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDeletingRows(false);
+    }
   }
 
   // ── Cell selection & keyboard navigation ────────────────────────────────────
@@ -944,6 +960,9 @@ export function GridView({ page }: GridViewProps) {
     function onKeyDown(e: KeyboardEvent) {
       // Don't intercept while the user is typing inside an input / textarea / editor
       const target = e.target as HTMLElement;
+      const owner = target.closest("[data-pear-database-view]");
+      if ((owner || embedded) && owner !== rootRef.current) return;
+      if (target.closest("select")) return;
       const isEditing =
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
@@ -961,7 +980,7 @@ export function GridView({ page }: GridViewProps) {
       }
 
       // Ctrl/Cmd+A → select all rows
-      if ((e.metaKey || e.ctrlKey) && e.key === "a") {
+      if (!isEditing && (e.metaKey || e.ctrlKey) && e.key === "a") {
         e.preventDefault();
         setSelectedRowIds(new Set(sortedRows.map((r) => r.id)));
         setLastSelectedRowIdx(sortedRows.length - 1);
@@ -1021,97 +1040,85 @@ export function GridView({ page }: GridViewProps) {
     }
   }
 
-  // Refs so the default-application callback can see the latest values
-  const rowsRef = useRef(rows);
-  rowsRef.current = rows;
-  const allPropValsRef = useRef(allPropertyValues);
-  allPropValsRef.current = allPropertyValues;
 
-  async function handleAddRow() {
-    await ensureSchemaAndView();
+  const [rowError, setRowError] = useState("");
+  const [adding, setAdding] = useState(false);
+  type ColumnGroup = { id: bigint; value: string | null; multi: boolean };
+  const [missing, setMissing] = useState<{ name: string; id: bigint | null; type: string; config: string; group?: ColumnGroup } | null>(null);
+  const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
 
-    const existingRowIds = new Set(rowsRef.current.map((r) => String(r.id)));
-
-    // Resolve name column default from schema config
-    let title = "Untitled";
-    if (schema?.config) {
-      const nameDefault = getDefaultExpr(schema.config);
-      if (nameDefault) {
-        const userHex = identity?.toHexString() ?? "";
-        const existingTitles = rowsRef.current.map((r) => r.title ?? "");
-        const resolved = resolveDefault(nameDefault, "Text", {
-          userIdentityHex: userHex,
-          siblingValues: {},
-          existingColumnValues: existingTitles,
-          selectOptions: [],
-        });
-        if (resolved && resolved.tag === "Text") {
-          title = resolved.value;
-        }
-      }
-    }
-
-    await createPage({
-      parentId: page.id,
-      pageType: { tag: "Doc" },
-      title,
-    });
-
-    const currentProps = propertiesRef.current;
-    const propsWithDefaults = currentProps
-      .filter((p): p is NonNullable<typeof p> => !!p && !!getDefaultExpr(p.config))
-      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
-    if (propsWithDefaults.length === 0) return;
-
-    // Poll for the new row to appear in the subscription via ref.
-    const newRow = await new Promise<PageRow | null>((resolve) => {
-      let attempts = 0;
-      const interval = setInterval(() => {
-        const found = rowsRef.current.find((r) => !existingRowIds.has(String(r.id)));
-        if (found) { clearInterval(interval); resolve(found); }
-        if (++attempts > 30) { clearInterval(interval); resolve(null); }
-      }, 100);
-    });
-    if (!newRow) return;
-
-    const userHex = identity?.toHexString() ?? "";
-    const siblingValues: Record<string, string> = {};
-
-    for (const prop of propsWithDefaults) {
-      const expr = getDefaultExpr(prop.config);
-      if (!expr) continue;
-
-      const cfg = parseSelectConfig(prop.config);
-      const existingColumnValues: string[] = (allPropValsRef.current as unknown as PropValRow[])
-        .filter((pv) => pv.propertyDefinitionId === prop.id)
-        .map((pv) => {
-          const v = pv.value;
-          return v.tag === "Text" || v.tag === "Select" || v.tag === "Url"
-            ? (v.value as string) : String(v.value);
-        });
-
-      const resolved = resolveDefault(expr, prop.propertyType.tag, {
-        userIdentityHex: userHex,
-        siblingValues,
-        existingColumnValues,
-        selectOptions: cfg.options,
+  async function handleAddRow(group?: ColumnGroup, inputs: Record<string, string> = {}) {
+    if (adding || newRowToFocus) return;
+    setRowError("");
+    setMissing(null);
+    setDraftInputs(inputs);
+    setAdding(true);
+    try {
+      await ensureSchemaAndView();
+      const filters = [...activeFilters];
+      if (group) filters.push({
+        id: "board-column", propertyId: group.id, value: group.value ?? "",
+        operator: group.value === null ? "is_empty" : group.multi ? "contains" : "is",
       });
-
-      if (resolved) {
-        setPropertyValue({
-          pageId: newRow.id,
-          propertyDefinitionId: prop.id,
-          value: resolved,
+      const userIdentityHex = identity?.toHexString() ?? "";
+      const siblingValues: Record<string, string> = {};
+      const values: { propertyDefinitionId: bigint; value: PropertyValue }[] = [];
+      let title = "Untitled";
+      if (schema?.config) {
+        const resolved = resolveDefault(getDefaultExpr(schema.config) ?? "", "Text", {
+          userIdentityHex, siblingValues, existingColumnValues: rows.map(r => r.title), selectOptions: [],
         });
-        if (resolved.tag === "Text" || resolved.tag === "Select" || resolved.tag === "Url") {
-          siblingValues[prop.name] = resolved.value as string;
-        } else if (resolved.tag === "Number") {
-          siblingValues[prop.name] = String(resolved.value);
-        } else if (resolved.tag === "Checkbox") {
-          siblingValues[prop.name] = String(resolved.value);
+        if (resolved?.tag === "Text") title = resolved.value;
+      }
+
+      function choose(id: bigint | null, name: string, type: string, config: string, fallback?: PropertyValue) {
+        const rules = filters.filter(f => f.propertyId === id);
+        const key = id === null ? "title" : String(id);
+        const options = parseSelectConfig(config).options;
+        if (Object.hasOwn(inputs, key)) {
+          const value = inputCell(type, inputs[key]);
+          if (value && rules.every(f => matchesCell(f, value))) return { value };
+          setRowError(`Choose a value for ${name} that matches every active filter.`);
+        } else {
+          const seed = initialFilteredValue(type, rules, fallback, options);
+          if (seed.conflict) throw new Error(`The filters for ${name} conflict or contain an invalid value. Adjust them before adding a row.`);
+          if (!seed.needsInput) return seed;
+        }
+        if (!["Text", "Url", "Select", "MultiSelect", "Number", "Date", "Relation"].includes(type)) {
+          throw new Error(`Adjust the filter for ${name} before adding a row. This field cannot be filled here.`);
+        }
+        setMissing({ id, name, type, config, group });
+        return null;
+      }
+
+      const name = choose(null, "Name", "Text", "{}", { tag: "Text", value: title });
+      if (!name) return;
+      if (name.value?.tag !== "Text" || !name.value.value.trim()) throw new Error("A row needs a name. Adjust the empty-name filter.");
+      title = name.value.value;
+      for (const prop of properties) {
+        const expr = getDefaultExpr(prop.config);
+        const fallback = expr ? resolveDefault(expr, prop.propertyType.tag, {
+          userIdentityHex, siblingValues, selectOptions: parseSelectConfig(prop.config).options,
+          existingColumnValues: allPropertyValues.filter(v => v.propertyDefinitionId === prop.id).map(v => String(v.value.value)),
+        }) : undefined;
+        const seed = choose(prop.id, prop.name, prop.propertyType.tag, prop.config, fallback ?? undefined);
+        if (!seed) return;
+        if (seed.value) {
+          values.push({ propertyDefinitionId: prop.id, value: seed.value });
+          if (["Text","Select","Url","Number","Checkbox"].includes(seed.value.tag)) siblingValues[prop.name] = String(seed.value.value);
         }
       }
+      if (filters.some(f => f.propertyId !== null && !properties.some(p => p.id === f.propertyId))) {
+        throw new Error("A filtered column is unavailable. Refresh the view before adding a row.");
+      }
+      const connection = getConnection() as DbConnection | null;
+      if (!connection) throw new Error("Reconnect to the workspace to add a row.");
+      setNewRowToFocus(await createDocumentRow(connection, page.id, title, values));
+      setDraftInputs({});
+    } catch (error) {
+      setRowError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -1167,14 +1174,14 @@ export function GridView({ page }: GridViewProps) {
   }
 
   return (
-    <div
+    <div ref={rootRef} data-pear-database-view="" hidden={!embedded && !viewsReady && !view} tabIndex={embedded ? -1 : undefined}
       className="flex flex-col"
       onContextMenu={(e) => e.stopPropagation()}
     >
       {/* Sticky toolbar: stays pinned while table content scrolls */}
-      <div className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
+      <div ref={toolbarRef} hidden={combinedCalendar} className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
       {/* Grid toolbar */}
-      <div className="flex items-center gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
+      <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
         <button
           onClick={() => setFilterBarOpen((prev) => !prev)}
           className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded transition-colors ${
@@ -1212,56 +1219,31 @@ export function GridView({ page }: GridViewProps) {
           )}
         </button>
 
-        {/* View mode toggle — right-aligned */}
-        <div className="ml-auto flex items-center gap-0.5 bg-neutral-100 dark:bg-neutral-800 rounded p-0.5">
-          <button
-            onClick={() => setViewMode("grid")}
-            title="Grid view"
-            className={`p-1 rounded transition-colors ${viewMode === "grid" ? "bg-white dark:bg-neutral-700 shadow-sm text-neutral-700 dark:text-neutral-200" : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300"}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <rect x="1" y="1" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="8" y="1" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="1" y="8" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="8" y="8" width="5" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-            </svg>
-          </button>
-          <button
-            onClick={() => setViewMode("list")}
-            title="List view"
-            className={`p-1 rounded transition-colors ${viewMode === "list" ? "bg-white dark:bg-neutral-700 shadow-sm text-neutral-700 dark:text-neutral-200" : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300"}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M1 3h12M1 7h12M1 11h12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
-            </svg>
-          </button>
-          <button
-            onClick={() => setViewMode("kanban")}
-            title="Board view"
-            className={`p-1 rounded transition-colors ${viewMode === "kanban" ? "bg-white dark:bg-neutral-700 shadow-sm text-neutral-700 dark:text-neutral-200" : "text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300"}`}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <rect x="1" y="1" width="3" height="12" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="5.5" y="1" width="3" height="9" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-              <rect x="10" y="1" width="3" height="11" rx="0.5" stroke="currentColor" strokeWidth="1.3"/>
-            </svg>
-          </button>
-        </div>
+        {!embedded && <div className="ml-auto">
+          <DatabaseLayoutPicker value={viewMode} onChange={layout => {
+            setViewMode(layout);
+            if (view) void updateViewConfig({ viewId: view.id, config: serializeViewConfig({ ...parseViewConfig(view.config), layout }) })
+              .catch(() => { /* A reader can still choose a layout for this session. */ });
+          }} />
+        </div>}
       </div>
 
+      {deleteError && <p role="alert" className="px-3 text-sm text-red-600">{deleteError}</p>}
       {/* Bulk selection bar */}
       {selectedRowIds.size > 0 && (
-        <div className="flex items-center gap-3 px-3 py-1.5 border-b border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40">
+        <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40">
           <span className="text-xs font-medium text-blue-700 dark:text-blue-300">
             {selectedRowIds.size} row{selectedRowIds.size !== 1 ? "s" : ""} selected
           </span>
           <button
+            disabled={deletingRows}
             onClick={bulkDeleteRows}
             className="text-xs px-2 py-0.5 rounded text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors"
           >
-            Delete
+            {deletingRows ? "Deleting…" : "Delete"}
           </button>
           <button
+            disabled={deletingRows}
             onClick={clearRowSelection}
             className="text-xs px-2 py-0.5 rounded text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors ml-auto"
           >
@@ -1323,26 +1305,44 @@ export function GridView({ page }: GridViewProps) {
           selectedRowIds={selectedRowIds}
           anyRowsSelected={selectedRowIds.size > 0}
           onRowSelect={toggleRowSelect}
-          onOpenRow={(r) => { clearRowSelection(); setSelectedRow(r); }}
+          onOpenRow={openRow}
+        />
+      )}
+      {viewMode === "calendar" && (
+        <TrellisCalendarView
+          pageId={page.id}
+          rows={sortedRows}
+          properties={properties}
+          values={valuesByPage}
+          open={openRow}
+          config={calendarConfig}
+          sourceMappings={embedded?.sourceMappings}
+          save={(cfg) => embedded ? embedded.updateSettings(cfg) : view ? updateViewConfig({
+            viewId: view.id,
+            config: serializeViewConfig({ ...parseViewConfig(view.config), ...cfg }),
+          }) : undefined}
         />
       )}
       {viewMode === "kanban" && (
         <BoardView
           page={page}
           schema={schema ?? null}
+          onAddRow={(id, value, multi) => void handleAddRow({ id, value, multi })}
+          adding={adding || !!newRowToFocus || !isActive}
           properties={properties}
           rows={sortedRows}
-          groupByPropertyId={view ? parseViewConfig(view.config).boardGroupByPropertyId ?? null : null}
+          groupByPropertyId={calendarConfig.boardGroupByPropertyId ?? null}
           onSetGroupByPropertyId={(id) => {
+            if (embedded) { embedded.updateSettings({ boardGroupByPropertyId: id ?? undefined }); return; }
             if (!view) return;
             const cfg = parseViewConfig(view.config);
             cfg.boardGroupByPropertyId = id ?? undefined;
             updateViewConfig({ viewId: view.id, config: serializeViewConfig(cfg) });
           }}
-          onOpenRow={(row) => { clearRowSelection(); setSelectedRow(row); }}
+          onOpenRow={openRow}
         />
       )}
-      <div className={`overflow-x-auto${viewMode === "list" || viewMode === "kanban" ? " hidden" : ""}${isResizing || draggingColKey ? " select-none" : ""}${isResizing ? " cursor-col-resize" : ""}${draggingColKey ? " cursor-grabbing" : ""}`}>
+      <div className={`${viewMode !== "grid" ? "hidden" : ""}${isResizing || draggingColKey ? " select-none" : ""}${isResizing ? " cursor-col-resize" : ""}${draggingColKey ? " cursor-grabbing" : ""}`}>
         <table
           ref={tableRef}
           className={`border-collapse text-sm${fillSource ? " cursor-nwse-resize select-none" : ""}`}
@@ -1364,11 +1364,11 @@ export function GridView({ page }: GridViewProps) {
             ))}
             <col style={{ width: 40 }} />
           </colgroup>
-          <thead>
+          <thead className="sticky top-[var(--pear-database-toolbar-height,0px)] z-[3] bg-white dark:bg-neutral-950">
             <tr className="border-b border-neutral-200 dark:border-neutral-800">
               <th
                 ref={nameColRef}
-                className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase tracking-wider border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 sticky left-0 z-[2] relative group/col overflow-hidden [box-shadow:1px_0_0_0_#e5e7eb] dark:[box-shadow:1px_0_0_0_#262626]"
+                className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase tracking-wider border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 sticky left-0 z-[2] group/col overflow-hidden [box-shadow:1px_0_0_0_#e5e7eb] dark:[box-shadow:1px_0_0_0_#262626]"
               >
                 <button
                   className="flex items-center gap-1 w-full text-left hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors"
@@ -1512,6 +1512,8 @@ export function GridView({ page }: GridViewProps) {
               return (
               <GridRow
                 key={String(row.id)}
+                focusNewTitle={row.id === newRowToFocus?.id && viewMode === "grid"}
+                onNewTitleFocused={finishNewRowFocus}
                 virtualIndex={vi.index}
                 measureRef={rowVirtualizer.measureElement}
                 row={row}
@@ -1531,12 +1533,7 @@ export function GridView({ page }: GridViewProps) {
                 isDraggingFill={fillSource !== null}
                 onFillDragStart={handleFillDragStart}
                 onFillDragEnter={handleFillDragEnter}
-                onOpenRow={(r) => {
-                  setSelectedCells(new Set());
-                  setEditingCell(null);
-                  clearRowSelection();
-                  setSelectedRow(r);
-                }}
+                onOpenRow={openRow}
                 onRenameRow={(pageId, title) => updatePageTitle({ pageId, title })}
                 onRowContextMenu={(e) => {
                   e.preventDefault();
@@ -1588,20 +1585,37 @@ export function GridView({ page }: GridViewProps) {
         </table>
       </div>
 
-      <div className="border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
+      <div hidden={combinedCalendar} className="border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
         <button
-          onClick={handleAddRow}
+          disabled={adding || !!newRowToFocus || !isActive}
+          onClick={() => void handleAddRow()}
           className="text-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 transition-colors"
         >
-          + New row
+          {adding ? "Adding row…" : "+ New row"}
         </button>
+        {missing && <form className="mt-2 flex flex-wrap items-center gap-2 text-sm"
+          onSubmit={e => { e.preventDefault(); void handleAddRow(missing.group, draftInputs); }}>
+          <label>New row · {missing.name}
+            <FilterValueInput propType={missing.type} propConfig={missing.config}
+              operator={missing.type === "Relation" ? "contains" : "is"}
+              value={draftInputs[String(missing.id ?? "title")] ?? ""}
+              onChange={v => setDraftInputs(previous => ({ ...previous, [String(missing.id ?? "title")]: v }))} />
+          </label>
+          <button type="submit" disabled={adding}>Add row</button>
+          <button type="button" onClick={() => { setMissing(null); setRowError(""); }}>Cancel</button>
+        </form>}
+        {rowError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{rowError}</p>}
       </div>
 
       {selectedRow && (
         <RowDetailModal
+          key={String(selectedRow.id)}
+          copies={calendarCopies} onChooseCopy={setSelectedRow}
+          focusTitleOnOpen={focusDetailTitle}
           page={selectedRow}
-          parentPage={page}
-          onClose={() => setSelectedRow(null)}
+          parentPage={allPages.find(p=>p.id===selectedRow.parentId) ?? page}
+          onExpand={() => openFullPage(selectedRow)}
+          onClose={() => { setSelectedRow(null); setFocusDetailTitle(false); }}
         />
       )}
 
@@ -2547,7 +2561,7 @@ function ListView({
             </div>
             <button
               onClick={(e) => { e.stopPropagation(); onOpenRow(row); }}
-              className="opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
+              className="md:opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
               title="Open"
             >
               ↗
@@ -2603,6 +2617,8 @@ function ListCellValue({ values, prop }: { values: RowPropertyValues; prop: NonN
 function GridRow({
   row,
   rowIdx: _rowIdx,
+  focusNewTitle,
+  onNewTitleFocused,
   properties,
   values,
   allPages,
@@ -2627,6 +2643,8 @@ function GridRow({
 }: {
   row: PageRow;
   rowIdx: number;
+  focusNewTitle: boolean;
+  onNewTitleFocused: () => void;
   properties: ReturnType<typeof usePropertyDefinitions>;
   /** This row's slice of page_property_value, from GridView's valuesByPage index. */
   values: RowPropertyValues;
@@ -2656,11 +2674,18 @@ function GridRow({
   const [titleDraft, setTitleDraft] = useState(row.title);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!focusNewTitle) return;
+    setTitleDraft(row.title);
+    setEditingTitle(true);
+  }, [focusNewTitle, row.title]);
+
+  useLayoutEffect(() => {
     if (!editingTitle) return;
     titleInputRef.current?.focus();
     titleInputRef.current?.select();
-  }, [editingTitle]);
+    if (focusNewTitle) onNewTitleFocused();
+  }, [editingTitle, focusNewTitle, onNewTitleFocused]);
 
   function commitTitle() {
     const title = titleDraft.trim();
@@ -2730,7 +2755,7 @@ function GridRow({
           )}
           <button
             onClick={() => onOpenRow(row)}
-            className="opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
+            className="md:opacity-0 group-hover:opacity-100 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-all flex-shrink-0"
             title="Open"
           >
             ↗
@@ -2824,7 +2849,7 @@ function SortRuleRow({
     "bg-neutral-100 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 px-2 py-1 rounded text-xs border-0 outline-none cursor-pointer hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors";
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="text-neutral-400 dark:text-neutral-500 w-10 text-right shrink-0 font-medium">
         {isFirst ? "Sort by" : "Then by"}
       </span>
@@ -2897,7 +2922,7 @@ function FilterRuleRow({
     "bg-neutral-100 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 px-2 py-1 rounded text-xs border-0 outline-none cursor-pointer hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors";
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="text-neutral-400 dark:text-neutral-500 w-10 text-right shrink-0 font-medium">
         {isFirst ? "Where" : "And"}
       </span>

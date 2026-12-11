@@ -75,6 +75,21 @@ export class SurfaceUndoCoordinator {
         self.armPendingInsert(args);
         void base.insertBlock(args);
       },
+      pasteBlocks: base.pasteBlocks && base.setBlocksDeleted ? (args) => {
+        const created = base.pasteBlocks!(args);
+        const anchor = args.replaceAnchor ? [args.afterId] : [];
+        self.recordBatch(created,
+          ids => base.setBlocksDeleted!({ deleteIds: ids, restoreIds: anchor }),
+          ids => base.setBlocksDeleted!({ deleteIds: anchor, restoreIds: ids }));
+        return created;
+      } : undefined,
+      setBlocksDeleted: base.setBlocksDeleted ? (args) => {
+        const completed = base.setBlocksDeleted!(args);
+        self.recordBatch(completed,
+          () => base.setBlocksDeleted!({ deleteIds: args.restoreIds, restoreIds: args.deleteIds }),
+          () => base.setBlocksDeleted!(args));
+        return completed;
+      } : undefined,
       deleteBlock(args) {
         self.recordDelete(args, base, getTree);
         void base.deleteBlock(args);
@@ -279,6 +294,28 @@ export class SurfaceUndoCoordinator {
     const siblings = tree.byParent.get(node.parentId) ?? [];
     const idx = siblings.findIndex((s) => s.id === node.id);
     return idx > 0 ? siblings[idx - 1]?.id : undefined;
+  }
+
+  private recordBatch<T>(
+    completed: Promise<T>,
+    undo: (value: T) => Promise<void>,
+    redo: (value: T) => Promise<void>,
+  ): void {
+    const entries = this.group ?? this.undoStack;
+    const entry: StructuralUndoEntry = {
+      kind: "structural",
+      undo: () => completed.then(undo),
+      redo: () => completed.then(redo),
+    };
+    this.clearRedo();
+    entries.push(entry);
+    void completed.catch(() => {
+      const index = entries.indexOf(entry);
+      if (index >= 0) entries.splice(index, 1);
+      if (!entries.length) {
+        this.undoStack = this.undoStack.filter(item => item.kind !== "group" || item.entries !== entries);
+      }
+    });
   }
 
   private pushStructural(entry: Omit<StructuralUndoEntry, "kind">): void {

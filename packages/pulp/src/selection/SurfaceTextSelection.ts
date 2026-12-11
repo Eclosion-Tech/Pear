@@ -6,6 +6,7 @@ import {
   relativePositionToAbsolutePosition,
   ySyncPluginKey,
 } from "y-prosemirror";
+import { deleteBlocks } from "../blockActions";
 import type { RelativePosition } from "yjs";
 import type { BlockId, BlockTree, PulpMutations } from "../types";
 import type { SurfaceUndoCoordinator } from "../undo/SurfaceUndoCoordinator";
@@ -265,7 +266,7 @@ export class SurfaceTextSelection {
           // the first prefix while retaining inline marks and later paragraphs.
           const suffix = last.view.state.doc.slice(last.to, last.view.state.doc.content.size - 1);
           tr.replace(first.from, tr.doc.content.size - 1, suffix);
-          for (const segment of segments.slice(1)) mutations.deleteBlock({ componentId: segment.id });
+          deleteBlocks(segments.slice(1).map(segment => segment.id), mutations.deleteBlock, mutations.setBlocksDeleted);
         } else {
           tr.delete(first.from, first.to);
           for (const { view, from, to } of segments.slice(1)) view.dispatch(view.state.tr.delete(from, to));

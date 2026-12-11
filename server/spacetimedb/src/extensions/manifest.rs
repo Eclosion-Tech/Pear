@@ -306,6 +306,7 @@ pub(crate) fn create_extension_ai_user(
         inference_backend_json: None,
     });
     ctx.db.ai_user_profile().insert(AiUserProfile {
+        narration_voice: None,
         ai_user_id: config_row.id,
         identity: ai_user_identity,
         display_name: cb.display_name.clone(),

@@ -8,12 +8,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Sidebar } from "@/src/components/Sidebar";
 import {ComponentLibraryProvider} from "./component-renderers/ComponentLibraryProvider";
 import {useWorkspace} from "@/src/providers/WorkspaceProvider";
+import { Sidebar } from "@/src/components/Sidebar";
 import { AiPanel } from "@/src/components/AiPanel";
 import {
   ECLOSION_CHAT_PANEL_ENABLED,
@@ -144,22 +145,27 @@ export function WorkspaceAiPanelLayout({ children }: { children: ReactNode }) {
     [activePageId, closePanel, isOpen, openPanel, togglePanelForPage],
   );
 
+  const showingChat = isOpen && activePageId != null;
+
   return (
     <ComponentLibraryProvider key={activeId??"workspace"}>
     <WorkspaceAiPanelContext.Provider value={contextValue}>
-      <div className="flex h-screen bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-200 overflow-hidden">
-        {children}
-        {isOpen && activePageId != null && (
+      <div className="flex h-dvh min-w-0 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-200 overflow-hidden">
+        <div className={`min-h-0 min-w-0 flex-1 flex-col md:flex-row lg:flex ${showingChat ? "hidden" : "flex"}`}>
+          {children}
+        </div>
+        {showingChat && (
           <aside
-            className="shrink-0 relative flex border-l border-neutral-200 dark:border-neutral-800"
-            style={{ width: panelWidth }}
+            aria-label="Page chat"
+            className="relative flex w-full min-w-0 bg-white dark:bg-neutral-950 lg:w-[min(var(--panel-width),50%)] lg:shrink-0 lg:border-l border-neutral-200 dark:border-neutral-800"
+            style={{ "--panel-width": `${panelWidth}px` } as CSSProperties}
           >
             <div
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize AI panel"
               title="Drag to resize panel"
-              className="absolute left-0 top-0 bottom-0 w-3 -translate-x-1/2 z-10 flex items-center justify-center cursor-col-resize hover:bg-violet-400/20 active:bg-violet-400/35 transition-colors select-none"
+              className="absolute left-0 top-0 bottom-0 w-3 -translate-x-1/2 z-10 hidden items-center justify-center lg:flex cursor-col-resize hover:bg-violet-400/20 active:bg-violet-400/35 transition-colors select-none"
               onMouseDown={(e) => {
                 e.preventDefault();
                 resizing.current = true;
@@ -198,10 +204,38 @@ export function WorkspaceAiPanelLayout({ children }: { children: ReactNode }) {
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setNavigationOpen(false);
+  }, [pathname]);
+
+  function closeNavigation() {
+    setNavigationOpen(false);
+    if (navigationOpen) toggleRef.current?.focus();
+  }
+
   return (
     <WorkspaceAiPanelLayout>
-      <Sidebar />
-      <main className="flex-1 overflow-hidden">{children}</main>
+      <header className="flex shrink-0 items-center border-b border-neutral-200 px-3 dark:border-neutral-800 md:hidden">
+        <button
+          type="button"
+          ref={toggleRef}
+          aria-expanded={navigationOpen}
+          aria-controls="workspace-navigation"
+          onClick={() => setNavigationOpen(open => !open)}
+          className="inline-flex min-h-11 items-center gap-2 rounded px-2 text-sm font-medium"
+        >
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d={navigationOpen ? "m6 6 12 12M18 6 6 18" : "M3 6h18M3 12h18M3 18h18"} />
+          </svg>
+          {navigationOpen ? "Close navigation" : "Pages"}
+        </button>
+      </header>
+      <Sidebar mobileOpen={navigationOpen} onNavigate={closeNavigation} />
+      <main className={`min-h-0 min-w-0 flex-1 overflow-hidden md:block ${navigationOpen ? "hidden" : "block"}`}>{children}</main>
     </WorkspaceAiPanelLayout>
   );
 }

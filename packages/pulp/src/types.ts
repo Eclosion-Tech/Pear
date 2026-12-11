@@ -55,6 +55,12 @@ export type PulpMutations = {
     propsJson: string;
     afterSiblingId?: BlockId;
   }) => void | Promise<void>;
+  pasteBlocks?: (args: {
+    afterId: BlockId;
+    replaceAnchor: boolean;
+    blocks: Array<{ componentType: string; propsJson: string; yjsState: Uint8Array | undefined }>;
+  }) => Promise<BlockId[]>;
+  setBlocksDeleted?: (args: { deleteIds: BlockId[]; restoreIds: BlockId[] }) => Promise<void>;
   deleteBlock: (args: { componentId: BlockId }) => void | Promise<void>;
   moveBlock: (args: {
     componentId: BlockId;

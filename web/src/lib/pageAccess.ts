@@ -13,6 +13,14 @@ export function pageAccessScope<T extends PageAccessRuleLike>(
   rules: readonly T[],
 ) {
   const byId = new Map(pages.map((page) => [page.id, page]));
+  return pageAccessScopeFromIndex(pageId, byId, rules);
+}
+
+export function pageAccessScopeFromIndex<T extends PageAccessRuleLike>(
+  pageId: bigint,
+  byId: ReadonlyMap<bigint, { parentId?: bigint }>,
+  rules: readonly T[],
+) {
   const ids = new Set<bigint>();
   let current: bigint | undefined = pageId;
   let complete = true;

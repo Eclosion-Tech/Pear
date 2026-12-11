@@ -38,6 +38,7 @@ export interface AdapterContext {
   aiIdentityHexes: ReadonlySet<string>;
   /** Optional identity hex → display name (AI profiles, members). */
   displayNames?: ReadonlyMap<string, string>;
+  narrationVoices?: ReadonlyMap<string, string | undefined>;
   attachmentsByMessage?: ReadonlyMap<bigint, readonly AdapterAttachment[]>;
 }
 
@@ -55,6 +56,7 @@ export interface AdapterAttachment {
 export interface PearMessageMeta {
   senderHex?: string;
   senderName?: string;
+  narrationVoice?: string;
   isAi: boolean;
   isSystem: boolean;
   systemReason?: string;
@@ -194,6 +196,7 @@ export function toThreadMessage(msg: AdapterMessage, ctx: AdapterContext): Threa
 
   const meta: PearMessageMeta = {
     senderHex: hex,
+    narrationVoice: hex ? ctx.narrationVoices?.get(hex) : undefined,
     senderName: hex ? ctx.displayNames?.get(hex) : undefined,
     isAi,
     isSystem,

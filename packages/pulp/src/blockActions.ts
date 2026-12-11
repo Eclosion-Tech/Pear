@@ -363,7 +363,13 @@ export function insertBlocksAfter(
 export function deleteBlocks(
   ids: readonly BlockNode["id"][],
   deleteBlock: PulpMutations["deleteBlock"],
+  setBlocksDeleted?: PulpMutations["setBlocksDeleted"],
 ): void {
+  if (ids.length > 1 && setBlocksDeleted) {
+    void setBlocksDeleted({ deleteIds: [...ids], restoreIds: [] })
+      .catch(error => console.warn("[pulp] Bulk delete failed", error));
+    return;
+  }
   for (const id of ids) deleteBlock({ componentId: id });
 }
 

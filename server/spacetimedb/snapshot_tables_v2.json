@@ -63,6 +63,13 @@
     "workspace_setting"
   ],
   "exclude": {
+    "calendar_source": "Live Google calendar permissions and metadata.",
+    "calendar_slot": "Live Google occurrence metadata.",
+    "calendar_occurrence": "Cross-calendar occurrence identity rebuilt during sync.",
+    "calendar_draft": "Pending Google event creation, never replay on restore.",
+    "calendar_change": "Live outbound Google edits, never replay on restore.",
+    "google_calendar_host": "Worker configuration, republished after restore.",
+    "google_calendar_connection": "Live Google connection. Imported event pages are exported independently.",
     "mail_encryption_key": "Worker-managed public encryption key; republished by the configured mail worker after restore.",
     "mail_connection": "Mailbox configuration and live sync leases. Reconnect mailboxes after a workspace snapshot restore; imported mail pages are ordinary exported pages.",
     "mail_import_receipt": "Import deduplication state tied to the original mailbox connection and destination IDs; reconnect explicitly after snapshot restore.",

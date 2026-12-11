@@ -38,6 +38,7 @@ import {
   useWorkspaceComponentVersions,
 } from "@/src/hooks/useComponentRepository";
 import { usePageAccess } from "@/src/hooks/usePageAccess";
+import { pageNodesQuery } from "@/src/lib/pageContentQueries";
 import { useScopedTable } from "@/src/hooks/useScopedTable";
 import { tables } from "@/src/module_bindings";
 import type { ComponentNode } from "@/src/module_bindings/types";
@@ -477,8 +478,9 @@ export function WorkspaceLibrary({
     { getConnection } = useSpacetimeDB();
   const { rows: nodes } = useScopedTable<ComponentNode>(
     tables.component_node,
-    `SELECT * FROM component_node WHERE surface_id = ${targetPage}`,
+    pageNodesQuery(targetPage),
     (node) => node.surfaceId === targetPage && node.deletedAt == null,
+    { fallbackToFullTable: false },
   );
   const insertionParent =
     targetPage === surfaceId && parentId != null
