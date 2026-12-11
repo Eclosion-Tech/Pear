@@ -67,7 +67,7 @@ protected_mail_wait_database() {
 protected_mail_launch_database() {
   # Each owned group uses the same loopback port; only the restart group has
   # checkpoints, and its container/keys/storage survive the controlled restart.
-  protected_mail_container=$(docker run --detach --network bridge \
+  protected_mail_container=$(docker run --detach --label "$protected_mail_database_label" --network bridge \
     --publish "127.0.0.1:$protected_mail_requested_port:3000" \
     clockworklabs/spacetime:v2.0.3 start \
       --listen-addr 0.0.0.0:3000 --data-dir /tmp/protected-mail \
@@ -105,6 +105,12 @@ try {
 }
 JS
 }
+protected_mail_set_phase remove_stale_databases
+# A cancelled run is killed before the trap above can remove its database,
+# which then holds memory on the host. Free it before building anything. A
+# live run's database is never as old as the ones removed here.
+protected_mail_database_label=$(node scripts/ci/protected-mail-stale-databases.mjs --label)
+node scripts/ci/protected-mail-stale-databases.mjs
 protected_mail_set_phase prepare
 protected_mail_tmp=$(mktemp -d)
 # This wrapper owns the whole server and destroys its storage in the trap.
