@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useSpacetimeDB } from "spacetimedb/react";
 import { useAiUserProfiles } from "@/src/hooks/useAiUsers";
 import type { PageRow } from "@/src/hooks/usePages";
@@ -69,7 +69,9 @@ export function PageReadAloud({
       return highlightParagraph(editorRef.current, cue);
   }, [cue, editorRef, page.id]);
   const { activeWorkspace } = useWorkspace();
-  const { getConnection } = useSpacetimeDB();
+  const { isActive, token } = useSpacetimeDB();
+  const dbName = activeWorkspace?.dbName;
+  const wsUri = activeWorkspace?.wsUri;
   const { profiles } = useAiUserProfiles();
   const show =
     parentPage?.pageType.tag === "Database" &&
@@ -87,41 +89,38 @@ export function PageReadAloud({
       : undefined);
   const [passages, setPassages] = useState<ReadingPassage[]>();
   const [error, setError] = useState("");
-  const getText = useEffectEvent(async () => {
-    const token = getConnection()?.token;
-    if (!activeWorkspace || !token)
-      throw new Error("Reconnect to this workspace to read the page.");
-    const transport = new HttpStdbTransport({
-      baseUrl: resolveWorkspaceWsUri(activeWorkspace.wsUri).replace(
-        /^ws/,
-        "http",
-      ),
-      dbName: activeWorkspace.dbName,
-      token,
-    });
-    const blocks: { id: number; markdown: string }[] = [];
-    await readComponentTreeDoc(transport, Number(page.id), (id, markdown) =>
-      blocks.push({ id, markdown }),
-    );
-    return pagePassages(blocks, show);
-  });
   useEffect(() => {
+    setPassages(undefined);
+    if (!dbName || !isActive || !token) {
+      setError("Reconnect to this workspace to read the page.");
+      return;
+    }
+    setError("");
     let disposed = false;
-    getText().then(
-      (result) => {
-        if (!disposed) setPassages(result);
-      },
-      (err: unknown) => {
+    async function loadPassages(dbName: string, token: string) {
+      try {
+        const transport = new HttpStdbTransport({
+          baseUrl: resolveWorkspaceWsUri(wsUri).replace(/^ws/, "http"),
+          dbName,
+          token,
+        });
+        const blocks: { id: number; markdown: string }[] = [];
+        await readComponentTreeDoc(transport, Number(page.id), (id, markdown) =>
+          blocks.push({ id, markdown }),
+        );
+        if (!disposed) setPassages(pagePassages(blocks, show));
+      } catch (err) {
         if (!disposed)
           setError(
             err instanceof Error ? err.message : "Could not load this page.",
           );
-      },
-    );
+      }
+    }
+    void loadPassages(dbName, token);
     return () => {
       disposed = true;
     };
-  }, [page.id, show, activeWorkspace?.dbName]);
+  }, [page.id, show, dbName, wsUri, isActive, token]);
   return (
     <>
       <link rel="stylesheet" href="/narration/reader-highlight.css" />
