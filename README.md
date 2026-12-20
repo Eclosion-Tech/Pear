@@ -123,16 +123,19 @@ Pear/
 ### Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) and Docker Compose
+- [Rust](https://rustup.rs/) with the `wasm32-unknown-unknown` target to build the database module
 
-That's it for the Docker path. Rust, the SpacetimeDB CLI, and pnpm are only needed for [local development](#development-without-docker).
+### 1. Build the module and start the stack
 
-### 1. Start the stack
+From the repository root, build the module before the first start and after module changes. Compose mounts the resulting `server.wasm` into SpacetimeDB. The [entrypoint](./server/docker/entrypoint.sh) publishes it after the server starts.
 
 ```bash
-docker compose up -d
+rustup target add wasm32-unknown-unknown
+cargo build --locked --release --target wasm32-unknown-unknown --manifest-path server/spacetimedb/Cargo.toml && \
+  docker compose up -d
 ```
 
-Docker builds the Next.js client and the SpacetimeDB WASM module; the entrypoint publishes the module once SpacetimeDB is ready.
+Use an isolated development machine. The default Compose file publishes the database and storage ports on all interfaces and includes development credentials. Keep those ports off public networks. See the known [image build](https://codeberg.org/Eclosion-Tech/pear/issues/86) and [Next.js build](https://codeberg.org/Eclosion-Tech/pear/issues/87) issues if building from a clean checkout.
 
 | Service | URL |
 |---|---|
@@ -218,13 +221,28 @@ Register and log in via the built-in email/password flow. No additional services
 
 ### Optional — OIDC
 
-Point Pear at any OpenID Connect provider (Authentik, Keycloak, Auth0, etc.) by setting these environment variables on the web service:
+The web client enables OIDC when a client ID is present at build time. Leave the ID empty for native login. For a source checkout set both values in `web/.env.local` and restart the development server.
 
 ```env
-NEXT_PUBLIC_AUTH_MODE=oidc
-NEXT_PUBLIC_OIDC_AUTHORITY=https://your-provider.example.com
-NEXT_PUBLIC_OIDC_CLIENT_ID=pear
+NEXT_PUBLIC_SPACETIMEAUTH_AUTHORITY=https://your-provider.example.com
+NEXT_PUBLIC_SPACETIMEAUTH_CLIENT_ID=pear
 ```
+
+Compose maps `SPACETIMEAUTH_AUTHORITY` and `SPACETIMEAUTH_CLIENT_ID` from the root `.env` to those build arguments. Rebuild the web image after changing them. Register the web origin plus `/callback` as the redirect URI.
+
+The module also requires an explicit trust policy. After publishing, use the **database publisher's** CLI identity to configure the exact HTTPS issuer and accepted audience. For the default source installation with the example client ID, run the following command.
+
+```sh
+spacetime call -s local --yes pear-dev set_oidc_trust_policy https://your-provider.example.com pear
+```
+
+The Compose entrypoint does not configure this policy. If Compose published the module, run the command in the container that holds the publisher identity. Substitute the configured database name, issuer and audience.
+
+```sh
+docker compose exec spacetimedb spacetime call --server http://localhost:3000 --yes pear-dev set_oidc_trust_policy https://your-provider.example.com pear
+```
+
+A fresh browser may encounter the [sign-in gate issue](https://codeberg.org/Eclosion-Tech/pear/issues/88).
 
 #### IdP requirements
 
@@ -244,12 +262,12 @@ Provider-specific notes:
 - **Auth0** — Action triggered on Post-Login: `api.idToken.setCustomClaim('email', event.user.email)` (built-in claims are normally already in the ID token by default for `openid email profile` scopes).
 - **Cognito** — User pool → App integration → App client → ensure `email` and `name` are checked under *"Allowed read attributes"* and the corresponding scopes are requested.
 
-#### Verifying the ID token
+#### Inspecting ID token claims
 
-After login, decode the ID token (JWT) at <https://jwt.io> or with `jq`:
+To inspect the profile claims locally, read the JWT payload from an `ID_TOKEN` environment variable. Keep the token private.
 
 ```bash
-echo "$ID_TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq .
+node -e 'console.log(JSON.parse(Buffer.from(process.env.ID_TOKEN.split(".")[1], "base64url")))'
 ```
 
 The payload should include `email`, `name`, and/or `preferred_username` alongside the standard `iss`/`sub`/`aud`/`iat`/`exp`. If only the standard claims are present, the User row will land `is_authenticated=false` and the **Members** section in workspace settings will appear empty — that's the smoke test.
