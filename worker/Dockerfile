@@ -1,38 +1,31 @@
-FROM node:22-alpine
-
+# The worker and MCP hosts run the same TypeScript sources as local development.
+FROM node:22.23.0-bookworm-slim@sha256:d9f850096136edbc402debdd8729579a288aac64574ada0ff4db26b6ae58b0b2
+ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
+COPY vendor/trellis/ vendor/trellis/
+COPY packages/pulp/package.json packages/pulp/
+COPY packages/trellis-ui/package.json packages/trellis-ui/
+COPY worker/package.json worker/
+RUN pnpm install --frozen-lockfile --filter @pear/worker...
 
-RUN corepack enable pnpm
-
-# Copy workspace manifests + lockfile so the install layer is cached unless
-# dependencies change.
-COPY pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY package.json ./
-COPY worker/package.json ./worker/package.json
-# pulp is a workspace:* dependency of the worker; its manifest must be present
-# so the frozen install can link it.
-COPY packages/pulp/package.json ./packages/pulp/package.json
-
-# Install the worker and the pulp workspace package, so pulp's own deps
-# (yjs, prosemirror-*) land in packages/pulp/node_modules for its .ts runtime.
-RUN pnpm install --filter @pear/worker --filter @eclosion-tech/pulp --frozen-lockfile
-
-# Copy worker source (includes pre-generated module_bindings) and the pulp
-# src, whose .ts exports are consumed at runtime via tsx.
-COPY worker/ ./worker/
-COPY packages/pulp/src ./packages/pulp/src
-
-# The MCP core lives in the web tree but is platform-agnostic source, not a web
-# module: both the MCP hosts (worker/src/mcp/) and chat tool parity
-# (worker/src/mcp-parity-tools.ts) execute these implementations, so the worker
-# cannot boot without them. Its only externals — @eclosion-tech/pulp,
-# @modelcontextprotocol/sdk, yjs — are already worker dependencies.
-COPY web/src/lib/mcp ./web/src/lib/mcp
-COPY web/src/lib/api-endpoint ./web/src/lib/api-endpoint
-
-# Node resolves bare specifiers by walking node_modules up from the IMPORTING
-# file, and nothing above web/src/lib has one — pnpm installed the worker's deps
-# under worker/node_modules. Point the web tree at them.
+COPY packages/trellis-ui/ packages/trellis-ui/
+RUN pnpm --filter @pear/trellis-ui build
+COPY packages/pulp/src/ packages/pulp/src/
+COPY packages/sentinel/ packages/sentinel/
+COPY packages/snapshot-core/ packages/snapshot-core/
+COPY server/spacetimedb/snapshot_tables_v2.json server/spacetimedb/
+COPY worker/src/ worker/src/
+COPY worker/tsconfig.json worker/
+# Shared web modules resolve bare imports relative to their own source tree.
+COPY web/src/lib/mcp/ web/src/lib/mcp/
+COPY web/src/lib/scribe/ web/src/lib/scribe/
+COPY web/src/lib/mcp-oauth/ web/src/lib/mcp-oauth/
+COPY web/src/lib/api-endpoint/ web/src/lib/api-endpoint/
 RUN ln -s /app/worker/node_modules /app/web/node_modules
 
-CMD ["pnpm", "--filter", "@pear/worker", "start"]
+WORKDIR /app/worker
+USER node
+RUN node --import tsx/esm --input-type=module -e "import './src/database-worker.ts'; import '../web/src/lib/mcp/index.ts'"
+CMD ["node", "--import", "tsx/esm", "src/index.ts"]

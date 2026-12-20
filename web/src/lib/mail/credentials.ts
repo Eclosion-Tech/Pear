@@ -1,1 +1,1 @@
-export { encryptWorkerCredential as encryptMailPassword } from "../api-endpoint/credential-envelope.js";
+export { encryptWorkerCredential as encryptMailPassword } from "../api-endpoint/credential-envelope";

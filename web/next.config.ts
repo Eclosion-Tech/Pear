@@ -16,6 +16,12 @@ const spacetimeProxyOrigin = process.env.SPACETIMEDB_PROXY_ORIGIN;
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Next traces the native binding but misses the shared library it loads.
+  outputFileTracingIncludes: {
+    "/api/embed": [
+      `../node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v*/linux/${process.arch}/libonnxruntime.so*`,
+    ],
+  },
   transpilePackages: ["@eclosion-tech/pulp", "@eclosion-tech/snapshot-core"],
 
   async rewrites() {
