@@ -14,6 +14,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { focusRestartSeed, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { prepareMailAppend } from "../../packages/sentinel/src/index.js";
 
@@ -55,7 +56,6 @@ function localBase(raw: string): string {
   return value.origin;
 }
 
-function sorted(rows: Row[]): Row[] { return rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))); }
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -540,6 +540,11 @@ async function main(): Promise<void> {
     await promote(service, String(byteArgs[0]), "byte-root", byteWinner, String(byteReceipt.event_nonce));
     assert.deepEqual(await state(admissionTables), byteSnapshot, "byte_budget_replay_refilled");
     console.log("PASS protected_mail_admission_exact_envelope_budget_and_per_op_bound");
+    // The isolated fresh database now has every prerequisite for recovery.
+    if (focusRestartSeed(restartPhase, baselineWasm)) {
+      await writeRestartCheckpoint();
+      return;
+    }
 
     stage = "committed_local_effect_with_lost_client_acknowledgement";
     const ackArgs = await issue(acknowledgementUnit, "acknowledgement"), ackGrant = String(ackArgs[0]);
@@ -707,7 +712,10 @@ async function main(): Promise<void> {
     await atomicDenial(() => owner.transport.call("import_v_2_begin", [JSON.stringify({ format: "pear-snapshot-v2" })]), "protected_mail_restore_not_supported");
     console.log("PASS protected_mail_admission_no_ordinary_projection_export_or_restore");
 
-    if (restartPhase === "seed") {
+    if (restartPhase === "seed") await writeRestartCheckpoint();
+    stage = "complete";
+
+    async function writeRestartCheckpoint() {
       stage = "restart_checkpoint_write";
       const identityOnly = (account: Actor): IdentityToken => ({ identity: account.identity, token: account.token });
       const value: Checkpoint = { version: 1, base, name, actors: Object.fromEntries(Object.entries({ publisher, service, owner }).map(([key, account]) => [key, identityOnly(account)])),
@@ -720,7 +728,6 @@ async function main(): Promise<void> {
       retainFixture = true;
       console.log("PASS protected_mail_admission_restart_checkpoint_written");
     }
-    stage = "complete";
   } finally {
     const cleanup: Promise<unknown>[] = [];
     if (publisherIdentity) {

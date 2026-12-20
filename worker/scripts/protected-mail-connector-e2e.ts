@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { focusRestartSeed, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, prepareConnectorSelection } from "../../packages/sentinel/src/index.js";
 import type { InferenceResultDeclarationV1, SourceRef as PortableSourceRef } from "../../packages/sentinel/src/index.js";
@@ -57,7 +58,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -502,6 +502,11 @@ async function main(): Promise<void> {
     }
     for (const account of [publisher, admin, other, ai, hybrid, anonymous, broker, unbound]) for (const id of [baseline.preview.id, event("missing-selection")]) await sameState(() => account.transport.call("revoke_protected_mail_connector_selection", [id, event("foreign-revoke")]), "protected_mail_connector_owner_required");
     console.log("PASS protected_mail_connector_exact_owner_and_service_oracles");
+    // The isolated fresh database now has every prerequisite for recovery.
+    if (focusRestartSeed(restartPhase, baselineWasm)) {
+      await writeRestartCheckpoint();
+      return;
+    }
 
     stage = "canonical_scalar_direction_and_bootstrap_bounds";
     for (const window of [newOnly("0"), newOnly("01"), newOnly("4294967296"), newOnly("7", 0), stored(0, 1), stored(1, 0), stored(1, 9), stored(1, 1, 0), stored(1, 1, 2097153)]) {
@@ -685,7 +690,10 @@ async function main(): Promise<void> {
     await sameState(() => owner.transport.call("import_pear_snapshot_v_1", [JSON.stringify({ format: "pear-snapshot-v1", tables: {} })]), "protected_mail_restore_not_supported");
     console.log("PASS protected_mail_connector_private_metadata_no_execution_projection_or_export");
 
-    if (restartPhase === "seed") {
+    if (restartPhase === "seed") await writeRestartCheckpoint();
+    stage = "complete";
+
+    async function writeRestartCheckpoint() {
       stage = "connector_restart_checkpoint_write";
       const restartUnit = await seedUnit("restart", 2), restartBootstrap = await issue(request(restartUnit, "restart-bootstrap", newOnly()));
       const restartBootNonce = event("restart-bootstrap-ack"), restartBoot = await ack(broker, restartBootstrap.preview.id, restartBootNonce, []);
@@ -700,7 +708,6 @@ async function main(): Promise<void> {
       try { await handle.writeFile(JSON.stringify(value)); await handle.sync(); written = true; } finally { await handle.close(); if (!written) await unlink(checkpointPath!); }
       retainFixture = true; console.log("PASS protected_mail_connector_restart_checkpoint_written");
     }
-    stage = "complete";
   } finally {
     const cleanup: Promise<unknown>[] = [];
     if (publisherIdentity) {

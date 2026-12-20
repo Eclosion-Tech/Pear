@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { focusRestartSeed, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, prepareConnectorSelection, prepareConnectorRead } from "../../packages/sentinel/src/index.js";
 import type { InferenceResultDeclarationV1, SourceRef as PortableSourceRef } from "../../packages/sentinel/src/index.js";
@@ -60,7 +61,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -599,6 +599,11 @@ async function main(): Promise<void> {
     assert.equal(missingRecords.length, 0, "bodyless_read_fixture_has_records");
     assert.equal(JSON.parse(bodylessGrant.preview.canonical).selection.selection.maxAcknowledgedBytes, 1, "read_reinterpreted_ack_byte_cap");
     console.log("PASS protected_mail_read_new_body_independent_uid_preselection_and_limits");
+    // The isolated fresh database now has every prerequisite for recovery.
+    if (focusRestartSeed(restartPhase, baselineWasm)) {
+      await writeRestartCheckpoint();
+      return;
+    }
 
     stage = "mixed_http_websocket_single_release_full_reservation";
     const beforeRace = await state(oldTables);
@@ -716,7 +721,10 @@ async function main(): Promise<void> {
     await subscribe(owner, exportQueries); assert.ok(!containsMarker(buildPearSnapshotV2(owner.live.db, { wsUri: base, dbName: name, tablesRegistry: tables })), "ordinary_snapshot_contains_private_read_data");
     console.log("PASS protected_mail_read_private_metadata_no_body_cursor_or_runtime_effect");
 
-    if (restartPhase === "seed") {
+    if (restartPhase === "seed") await writeRestartCheckpoint();
+    stage = "complete";
+
+    async function writeRestartCheckpoint() {
       stage = "read_restart_checkpoint_write";
       const pendingSelection = await selected(bodylessUnit, "restart-pending", 1), pending = await issueRead(pendingSelection, "restart-pending");
       const dispatchSelection = await selected(bodylessUnit, "restart-dispatching", 1), dispatching = await issueRead(dispatchSelection, "restart-dispatching"); await claimRead(broker, dispatching.preview.id);
@@ -732,7 +740,6 @@ async function main(): Promise<void> {
       try { await handle.writeFile(JSON.stringify(value)); await handle.sync(); written = true; } finally { await handle.close(); if (!written) await unlink(checkpointPath!); }
       retainFixture = true; console.log("PASS protected_mail_read_restart_checkpoint_written");
     }
-    stage = "complete";
   } finally {
     const cleanup: Promise<unknown>[] = [];
     if (publisherIdentity) {

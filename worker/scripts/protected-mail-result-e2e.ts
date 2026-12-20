@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { focusRestartSeed, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, fixtureFailureCode, retainFixtureDatabaseUntilServerCleanup, withFixtureCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, parseInferenceResultDeclaration, prepareInferenceResult } from "../../packages/sentinel/src/index.js";
 import type { InferenceResultDeclarationV1, SourceRef as PortableSourceRef } from "../../packages/sentinel/src/index.js";
@@ -55,7 +56,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -566,6 +566,11 @@ async function main(): Promise<void> {
     await atomicDenial(() => accept(broker, unclaimed.id, winningNonce, { ...valid, body: `${valid.body} ` }), "protected_mail_result_event_conflict");
     await atomicDenial(() => accept(broker, unclaimed.id, winningNonce, { ...valid, outputTokens: 63 }), "protected_mail_result_event_conflict");
     console.log("PASS protected_mail_result_atomic_private_stage_and_envelope_parity");
+    // The isolated fresh database now has every prerequisite for recovery.
+    if (focusRestartSeed(restartPhase, baselineWasm)) {
+      await writeRestartCheckpoint();
+      return;
+    }
 
     stage = "lost_accept_response_recovers_only_metadata";
     const lostAdmission = await infer(mainProcessing, 4, "lost-accept"), lostDeclaration = declaration("lost-ack"), lostNonce = event("lost-accept");
@@ -772,7 +777,10 @@ async function main(): Promise<void> {
     await atomicDenial(() => owner.transport.call("import_v_2_begin", [JSON.stringify({ format: "pear-snapshot-v2" })]), "protected_mail_restore_not_supported");
     console.log("PASS protected_mail_result_private_metadata_no_projection_or_export");
 
-    if (restartPhase === "seed") {
+    if (restartPhase === "seed") await writeRestartCheckpoint();
+    stage = "complete";
+
+    async function writeRestartCheckpoint() {
       stage = "result_restart_checkpoint_write";
       const restartUnit = await seedUnit("restart", 2), restartProcessing = await processing(restartUnit, "restart");
       const retainedAdmitted = await infer(restartProcessing, 0, "restart-admitted", false); await authorize(retainedAdmitted.id, "restart-admitted");
@@ -793,7 +801,6 @@ async function main(): Promise<void> {
       finally { await handle.close(); if (!written) await unlink(checkpointPath!); }
       retainFixture = true; console.log("PASS protected_mail_result_restart_checkpoint_written");
     }
-    stage = "complete";
   }, async () => {
     const cleanup: Promise<unknown>[] = [];
     if (publisherIdentity) {

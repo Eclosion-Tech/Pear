@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { checkDeniedWrite, focusRestartSeed, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, prepareConnectorSelection, prepareConnectorRead, prepareMailIngestion, prepareConnectorDiscovery, prepareConnectorSparseCheckpoint, prepareConnectorSparseRead } from "../../packages/sentinel/src/index.js";
 import type { InferenceResultDeclarationV1, MailIngestionEntry, ProtectedMailPreparedMessage } from "../../packages/sentinel/src/index.js";
@@ -75,7 +76,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -393,11 +393,6 @@ async function main(): Promise<void> {
     let activeTables: readonly string[] = baselineWasm ? old57Tables : privateTables;
     async function state(names: readonly string[] = activeTables): Promise<Record<string, Row[]>> {
       return Object.fromEntries(await Promise.all(names.map(async table => [table, sorted(await publisher.transport.sql<Row>(`SELECT * FROM ${table}`))])));
-    }
-    async function atomicDenial(operation: () => Promise<unknown>, code?: string): Promise<void> {
-      const before = await state();
-      await denied(operation(), code);
-      assert.deepEqual(await state(), before, "rejected_write_not_atomic");
     }
     async function subscribe(account: Actor, queries: string[]): Promise<void> {
       await new Promise<void>((resolve, reject) => {
@@ -722,7 +717,10 @@ async function main(): Promise<void> {
       assert.ok(stored && stored.observation_id === req[0] && stored.canonical === reviewed.canonical && stored.plan_digest === reviewed.digest && Number(stored.plan_bytes) === reviewed.bytes, "sparse_read_issue_not_exact_preview");
       await lifecycle(reviewed.id, "Pending", 1, 0, 0); await assertOld(); return { request: req, preview: reviewed, args, account };
     }
-    async function sameState(work: () => Promise<unknown>, code?: string) { await atomicDenial(work, code); await assertOld(); }
+    async function sameState(work: () => Promise<unknown>, code?: string, before?: Record<string, Row[]>) {
+      await checkDeniedWrite(state, () => denied(work(), code), oldExpected, before);
+      assert.deepEqual(await state(effectsTables), effectsExpected, "denial_changed_ordinary_effects");
+    }
     const outcomeNames = ["ReadReported", "Failed", "Unknown", "CancelledBeforeDispatch"] as const;
     async function finishRaw(id: string, nonce: string, outcome: number, account = broker) {
       await account.transport.call("finish_protected_mail_sparse_read_dispatch", [id, [outcome, []], nonce]); await assertOld();
@@ -733,11 +731,12 @@ async function main(): Promise<void> {
     }
     stage = "exact_owner_roles_and_retained_observation_plan";
     const retainedRequest = sparseReadRequest(retainedReadObservation.preview.id, "retained"), ownerDenied = [publisher, admin, other, ai, hybrid, anonymous, broker, unbound];
+    const beforeOwnerDenials = await state();
     for (const account of ownerDenied) for (const id of [retainedReadObservation.preview.id, "0".repeat(64), "malformed"]) {
       const req: SparseReadRequest = [id, ...retainedRequest.slice(1)] as SparseReadRequest;
-      await sameState(() => procedure(account, "review_protected_mail_sparse_read_grant", [req]), "protected_mail_sparse_read_owner_required");
-      await sameState(() => account.transport.call("issue_protected_mail_sparse_read_grant", [req, 1, event("fake-snapshot"), event("fake-plan")]), "protected_mail_sparse_read_owner_required");
-      await sameState(() => account.transport.call("revoke_protected_mail_sparse_read_grant", [hashFields("pear-mail-sparse-read-grant-v1", [id]), event("wrong-owner-revoke")]), "protected_mail_sparse_read_owner_required");
+      await sameState(() => procedure(account, "review_protected_mail_sparse_read_grant", [req]), "protected_mail_sparse_read_owner_required", beforeOwnerDenials);
+      await sameState(() => account.transport.call("issue_protected_mail_sparse_read_grant", [req, 1, event("fake-snapshot"), event("fake-plan")]), "protected_mail_sparse_read_owner_required", beforeOwnerDenials);
+      await sameState(() => account.transport.call("revoke_protected_mail_sparse_read_grant", [hashFields("pear-mail-sparse-read-grant-v1", [id]), event("wrong-owner-revoke")]), "protected_mail_sparse_read_owner_required", beforeOwnerDenials);
     }
     const reviewed = await reviewSparseRead(retainedRequest), retainedPlan = JSON.parse(reviewed.canonical);
     assert.ok(retainedPlan.profile === "imap.observed-uid-body-peek.v1" && retainedPlan.observation.presentUids.join(",") === "4,6,8"
@@ -750,9 +749,10 @@ async function main(): Promise<void> {
     for (const changed of [[reviewed.epoch + 1, reviewed.snapshot, reviewed.digest], [reviewed.epoch, event("wrong-snapshot"), reviewed.digest], [reviewed.epoch, reviewed.snapshot, event("wrong-plan")]])
       await sameState(() => owner.transport.call("issue_protected_mail_sparse_read_grant", [retainedRequest, ...changed]), "protected_mail_sparse_read_stale");
     const retainedGrant = await issueSparseRead(retainedRequest);
+    const beforeServiceDenials = await state();
     for (const account of [publisher, owner, admin, other, ai, hybrid, anonymous, unbound]) for (const id of [retainedGrant.preview.id, "0".repeat(64), "malformed"]) {
-      await sameState(() => procedure(account, "begin_protected_mail_sparse_read_dispatch", [id]), "protected_mail_sparse_read_service_required");
-      await sameState(() => account.transport.call("finish_protected_mail_sparse_read_dispatch", [id, [2, []], event("wrong-service-report")]), "protected_mail_sparse_read_service_required");
+      await sameState(() => procedure(account, "begin_protected_mail_sparse_read_dispatch", [id]), "protected_mail_sparse_read_service_required", beforeServiceDenials);
+      await sameState(() => account.transport.call("finish_protected_mail_sparse_read_dispatch", [id, [2, []], event("wrong-service-report")]), "protected_mail_sparse_read_service_required", beforeServiceDenials);
     }
     await sameState(() => claimRead(broker, retainedGrant.preview.id), "protected_mail_read_service_required");
     await sameState(() => claimSparseRead(broker, oldPendingRead.preview.id), "protected_mail_sparse_read_service_required");
@@ -762,6 +762,11 @@ async function main(): Promise<void> {
     const retainedReportNonce = await finish(retainedGrant.preview.id, "retained", 0);
     await lifecycle(retainedGrant.preview.id, "ReadReported", 3, 3, 1048576); await assertOld();
     console.log("PASS protected_mail_sparse_read_exact_owner_and_retained_observation_authority");
+    // The isolated fresh database now has every prerequisite for recovery.
+    if (focusRestartSeed(restartPhase, baselineWasm)) {
+      await writeRestartCheckpoint();
+      return;
+    }
 
     stage = "bodyless_noncontiguous_targets_and_closed_bounds";
     const bodylessUnit = await metadataUnit("bodyless");
@@ -1013,7 +1018,10 @@ async function main(): Promise<void> {
     await subscribe(owner, exportQueries); assert.ok(!containsMarker(buildPearSnapshotV2(owner.live.db, { wsUri: base, dbName: name, tablesRegistry: tables })), "sparse_read_ordinary_snapshot_contains_private_mail");
     await assertOld(); console.log("PASS protected_mail_sparse_read_private_no_body_cursor_or_processing_effect");
 
-    if (restartPhase === "seed") {
+    if (restartPhase === "seed") await writeRestartCheckpoint();
+    stage = "complete";
+
+    async function writeRestartCheckpoint() {
       stage = "sparse_read_restart_seed";
       const restartUnit = await metadataUnit("restart"); await bootstrapCursor(restartUnit, "restart");
       const restartGrant = async (label: string) => { const observed = await recordObservation(restartUnit, `restart-${label}`, 1); return issueSparseRead(sparseReadRequest(observed.preview.id, `restart-${label}`)); };
@@ -1038,7 +1046,6 @@ async function main(): Promise<void> {
       finally { await handle.close(); if (!written) await unlink(checkpointPath!); }
       retainFixture = true; console.log("PASS protected_mail_sparse_read_restart_checkpoint_written");
     }
-    stage = "complete";
   } finally {
     const cleanup: Promise<unknown>[] = [];
     if (publisherIdentity) {

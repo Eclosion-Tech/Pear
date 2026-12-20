@@ -77,3 +77,35 @@ test('missing history, event revisions and unexpected checkout all run', t => {
   git(f.root, 'checkout', '--detach', 'HEAD^');
   assert.equal(f.assess(head).run, true);
 });
+
+test('packaging and static assets skip, mixed or unreviewed paths run', t => {
+  const f = fixture(t);
+  for (const file of ['.dockerignore', 'docker-compose.yml', 'web/Dockerfile', 'worker/Dockerfile',
+    'docs/demo.png', 'web/app/globals.css', 'web/public/narration/reader-highlight.css']) put(f.root, file);
+  const packaging = f.pin();
+  assert.equal(f.assess(packaging).run, false);
+  assert.equal(assessScope({ root: f.root, base: f.base, head: packaging, event: 'workflow_dispatch' }).run, true);
+  put(f.root, 'web/src/lib/mail/credentials.ts');
+  const mixed = f.pin();
+  assert.equal(f.assess(mixed).run, true);
+  put(f.root, 'worker/Dockerfile.new');
+  assert.equal(assessScope({ root: f.root, base: mixed, head: f.pin() }).run, true);
+});
+
+test('initial topic push requires a proven nonempty diff from main', t => {
+  const f = fixture(t);
+  put(f.root, 'README.md');
+  const topic = { root: f.root, base: '0'.repeat(40), head: f.pin(), fetchMissing: false,
+    event: 'push', ref: 'refs/heads/docs' };
+  assert.equal(assessScope(topic).run, true);
+  git(f.root, 'update-ref', 'refs/remotes/origin/main', f.base);
+  assert.equal(assessScope(topic).run, false);
+  for (const extra of [{ event: 'workflow_dispatch' }, { ref: 'refs/heads/main' }, { ref: 'refs/tags/docs' }, { base: undefined }]) {
+    assert.equal(assessScope({ ...topic, ...extra }).run, true);
+  }
+  git(f.root, 'update-ref', 'refs/remotes/origin/main', topic.head);
+  assert.equal(assessScope(topic).run, true);
+  git(f.root, 'checkout', '--detach', f.base);
+  put(f.root, 'docs/another.md');
+  assert.equal(assessScope({ ...topic, head: f.pin() }).run, true);
+});

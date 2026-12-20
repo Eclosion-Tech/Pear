@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { checkDeniedWrite, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, prepareConnectorSelection, prepareConnectorRead, prepareMailIngestion, prepareConnectorDiscovery } from "../../packages/sentinel/src/index.js";
 import type { InferenceResultDeclarationV1, MailIngestionEntry, ProtectedMailPreparedMessage } from "../../packages/sentinel/src/index.js";
@@ -70,7 +71,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -323,11 +323,6 @@ async function main(): Promise<void> {
     async function state(names: readonly string[] = activeTables): Promise<Record<string, Row[]>> {
       return Object.fromEntries(await Promise.all(names.map(async table => [table, sorted(await publisher.transport.sql<Row>(`SELECT * FROM ${table}`))])));
     }
-    async function atomicDenial(operation: () => Promise<unknown>, code?: string): Promise<void> {
-      const before = await state();
-      await denied(operation(), code);
-      assert.deepEqual(await state(), before, "rejected_inference_write_not_atomic");
-    }
     async function subscribe(account: Actor, queries: string[]): Promise<void> {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("subscription_timeout")), 12000);
@@ -545,7 +540,10 @@ async function main(): Promise<void> {
     async function beginDiscovery(id: string, account = broker, fetchImpl = localFetch) { const result = await beginProtectedMailDiscoveryDispatch(options(account, fetchImpl), id); if (result.kind === "denied") throw Error(result.reason); assert.equal(result.kind, "ok", "discovery_claim_transport_unknown"); await assertOld(); return result.value; }
     async function completeDiscovery(id: string, nonce: string, input: MailDiscoveryObservation, account = broker, fetchImpl = localFetch) { const result = await completeProtectedMailDiscovery(options(account, fetchImpl), id, nonce, input); if (result.kind === "denied") throw Error(result.reason); assert.equal(result.kind, "ok", "discovery_complete_transport_unknown"); await assertOld(); return result.value; }
     async function finishDiscovery(id: string, label: string, outcome: "Failed" | "Unknown" | "CancelledBeforeDispatch", account = broker) { const nonce = event(`discovery-finish-${label}`), report = await finishProtectedMailDiscoveryDispatch(options(account), id, outcome, nonce); assert.equal(report.kind, "recorded", "discovery_finish_transport_unknown"); await assertOld(); return nonce; }
-    async function discoveryDenied(work: () => Promise<unknown>, code?: string) { const before = await state(); await denied(work(), code); assert.deepEqual(await state(), before, "discovery_denial_not_atomic"); await assertOld(); }
+    async function discoveryDenied(work: () => Promise<unknown>, code?: string) {
+      await checkDeniedWrite(state, () => denied(work(), code), oldExpected);
+      assert.deepEqual(await state(effectsTables), effectsExpected, "denial_changed_ordinary_effects");
+    }
     async function lifecycle(id: string, status: string, generation: number, slots: number, reserved: boolean) { const row = (await state(discoveryTables)).protected_mail_discovery_state.find(row => row.discovery_id === id); assert.ok(row && discoveryStatus(row.status) === status && Number(row.generation) === generation && Number(row.reserved_operations) === (reserved ? 1 : 0) && Number(row.reserved_control_bytes) === (reserved ? 65536 : 0) && Number(row.reserved_slots) === (reserved ? slots : 0), "discovery_lifecycle_or_reservation_changed"); }
     const observe = (validity = "7", next = 10, present: number[] = []): MailDiscoveryObservation => ({ uidValidity: validity, uidNext: next, presentUids: present });
     let wireNext = 1, wirePresent: number[] = [];

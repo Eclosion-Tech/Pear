@@ -94,3 +94,17 @@ test('failed build publishes no output or cache entry and cleans its target', t 
   assert.equal(existsSync(f.cacheDir), false);
   assert.equal(existsSync(f.builds()[0]), false);
 });
+
+test('each required historical fixture has one distinct immutable baseline', () => {
+  const script = readFileSync(new URL('test-protected-mail.sh', import.meta.url), 'utf8');
+  const manifest = readFileSync(new URL('protected-mail-baselines.txt', import.meta.url), 'utf8');
+  assert.ok(manifest.endsWith('\n'), 'shell read must consume the last record');
+  const entries = manifest.trimEnd().split('\n').map(line => {
+    assert.match(line, /^[a-z_]+ PEAR_[A-Z_]+_WASM [0-9a-f]{40}$/);
+    return line.split(' ');
+  });
+  const required = [...script.matchAll(/! -s "\$(PEAR_[A-Z_]+_WASM)"/g)].map(match => match[1]);
+  assert.equal(required.length, 14);
+  assert.deepEqual(entries.map(([, variable]) => variable).sort(), required.sort());
+  for (const index of [0, 1, 2]) assert.equal(new Set(entries.map(row => row[index])).size, entries.length);
+});

@@ -60,7 +60,7 @@ jobs:
         if: steps.scope.outputs.run != 'false'
         run: |
           set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
           . "$HOME/.cargo/env"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           rustup target add wasm32-unknown-unknown
@@ -73,15 +73,27 @@ jobs:
           set -euo pipefail
           protected_mail_cache_key=$(node scripts/ci/build-protected-mail-baseline.mjs --cache-key)
           echo "key=$protected_mail_cache_key" >> "$GITHUB_OUTPUT"
-      - name: Restore historical WASM builds (save after successful conformance)
+      - name: Restore historical WASM builds
+        id: restore-baselines
         if: steps.scope.outputs.run != 'false'
-        uses: https://data.forgejo.org/actions/cache@v4
+        uses: https://data.forgejo.org/actions/cache/restore@v4
         continue-on-error: true
         with:
           path: .protected-mail-baselines
-          key: pear-mail-baselines-${{ runner.os }}-${{ steps.baseline-cache.outputs.key }}-${{ hashFiles('scripts/ci/test-protected-mail.sh') }}
+          key: pear-mail-baselines-${{ runner.os }}-${{ steps.baseline-cache.outputs.key }}-${{ hashFiles('scripts/ci/protected-mail-baselines.txt') }}
           restore-keys: |
             pear-mail-baselines-${{ runner.os }}-${{ steps.baseline-cache.outputs.key }}-
+      # A later fixture failure must not force another 14 historical builds.
+      - name: Build and validate missing historical modules
+        if: steps.scope.outputs.run != 'false' && steps.restore-baselines.outputs.cache-hit != 'true'
+        run: bash scripts/ci/test-protected-mail.sh --prepare-baselines
+      - name: Save historical modules before live conformance
+        if: steps.scope.outputs.run != 'false' && steps.restore-baselines.outputs.cache-hit != 'true'
+        uses: https://data.forgejo.org/actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .protected-mail-baselines
+          key: pear-mail-baselines-${{ runner.os }}-${{ steps.baseline-cache.outputs.key }}-${{ hashFiles('scripts/ci/protected-mail-baselines.txt') }}
       - name: Private mail access, upgrades and durable restarts
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/test-protected-mail.sh
