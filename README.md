@@ -79,6 +79,8 @@ All AI features are optional — Pear runs fully without the worker or any model
 
 ### Import & API
 
+- **Headless export** — Save a portable JSON snapshot with optional Markdown pages and attachment files. See [Export a workspace](./docs/EXPORT.md) for the command and a private Git history workflow.
+
 - **IMAP mail monitoring** — Connect a TLS mailbox in workspace settings; import Inbox and Sent into a private mail page with optional AI priority and commitment suggestions. Requires worker key setup; see [`docs/MAIL_MONITOR.md`](./docs/MAIL_MONITOR.md).
 
 - **Custom API endpoints** — Expose any database as a versioned REST API (`/api/e/{slug}`) with field-level mappings, per-property type coercion, optional API-key auth, and an auto-generated OpenAPI 3.1 spec. See [`docs/API_ENDPOINTS.md`](./docs/API_ENDPOINTS.md).

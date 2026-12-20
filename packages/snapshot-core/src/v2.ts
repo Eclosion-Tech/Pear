@@ -19,7 +19,7 @@ export type PearSnapshotV2 = {
   tables: Record<string, unknown[]>;
   /** Row count per table (same keys as `tables`). */
   counts: Record<string, number>;
-  /** Object-storage keys referenced by the exported rows (attachments, chat uploads, component props). */
+  /** Object-storage keys referenced by the exported rows (attachments, chat uploads, file properties, component props). */
   blobManifest: { storageKeys: string[] };
 };
 
@@ -136,6 +136,15 @@ function collectBlobStorageKeys(tableName: string, row: unknown, out: Set<string
   if (tableName === "conversation_attachment") {
     // objectKey is optional (upload may not have completed); skip null/undefined.
     if (typeof r.objectKey === "string" && r.objectKey !== "") out.add(r.objectKey);
+    return;
+  }
+  if (tableName === "page_property_value" || tableName === "page_property_value_history") {
+    const value = r.value as { tag?: string; value?: unknown } | undefined;
+    if (value?.tag === "File" && Array.isArray(value.value)) {
+      for (const file of value.value) {
+        if (typeof file?.objectId === "string" && file.objectId) out.add(file.objectId);
+      }
+    }
     return;
   }
   if (tableName === "component_node") {

@@ -239,7 +239,7 @@ describe("buildPearSnapshotV2 rows, counts and blobManifest", () => {
     ]);
   });
 
-  test("blobManifest collects attachment/conversation_attachment/component_node keys, deduped", () => {
+  test("blobManifest collects deduplicated keys from attachments, file cells, history and components", () => {
     const componentProps = JSON.stringify({
       storageKey: "comp/3.jpg",
       nested: { deeper: { storageKey: "att/1.png" } }, // duplicate of an attachment key
@@ -258,6 +258,13 @@ describe("buildPearSnapshotV2 rows, counts and blobManifest", () => {
           { id: 1n, objectKey: "conv/2.pdf" },
           { id: 2n, objectKey: undefined }, // pending upload — skipped
         ],
+        page_property_value: [
+          { value: { tag: "File", value: [{ objectId: "file-a" }, { objectId: "", externalUrl: "https://example.test" }] } },
+          { value: { tag: "Person", value: ["user"] } },
+        ],
+        page_property_value_history: [
+          { value: { tag: "File", value: [{ objectId: "file-a" }, { objectId: "file-b" }] } },
+        ],
         component_node: [
           { id: 1n, props: componentProps },
           { id: 2n, props: "not json {" }, // malformed — ignored
@@ -271,6 +278,8 @@ describe("buildPearSnapshotV2 rows, counts and blobManifest", () => {
       "comp/3.jpg",
       "comp/4.png",
       "conv/2.pdf",
+      "file-a",
+      "file-b",
     ]);
   });
 });
