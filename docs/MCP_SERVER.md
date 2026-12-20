@@ -122,6 +122,19 @@ Workspace pages (governed by page access rules):
 | `move_page` | Reparent a page |
 | `delete_page` | Soft-delete (restorable from trash) |
 
+### Database pages and rows
+
+A row is a child page of a database. Use the database page ID for queries, the schema ID for column creation and the row page ID for cell updates.
+
+| Tool | Purpose |
+|---|---|
+| `query_database` | Read columns and rows by database `page_id`. Use `property_filter` to filter one column. Continue with `offset: next_offset` when `truncated` is true. |
+| `create_page` | Set `parent_id` to the database page ID, use `page_type: "Doc"` and supply a `title`. Optional `properties` set initial cell values. Check `properties_error` before retrying because the row may already exist. |
+| `set_row_properties` | Set a row's cells by column name, for example `{"page_id":42,"properties":{"Status":"Done"}}`. |
+| `get_schema_id` | Look up the schema ID from the database page ID. |
+| `list_properties`, `add_property` | List column definitions or add a column using `schema_id`. |
+| `rename_property`, `update_property_config`, `update_property_type`, `delete_property` | Change one column using its `property_definition_id` from `list_properties`. |
+
 ## Security notes
 
 - **A worker token is a credential with the AI user's full authority.** Treat it like a password; rotate by re-provisioning if it leaks.
@@ -131,4 +144,4 @@ Workspace pages (governed by page access rules):
 
 ## Follow-ups (not yet implemented)
 
-Semantic (embedding) search over pages; database-row tools (`query_database`, `create_row`, properties); MCP resources (`pear://page/{id}`); a "copy MCP token" button in the AI Users settings UI.
+Future work includes semantic search over pages, MCP resources such as `pear://page/{id}` and a “copy MCP token” button in the AI Users settings UI.
