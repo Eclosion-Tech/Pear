@@ -58,7 +58,8 @@ gateway, Orcha, backup integration and deployment checks.
 ## Protected-mail timing and coverage
 
 On pushes, the scope check can skip conformance for audited presentation,
-documentation, static image and container packaging changes. For a new topic
+documentation, static image and container packaging changes. In `.env.example`
+only blank lines and non-mail comments are exempt. For a new topic
 branch with a zero before-SHA it requires a nonempty diff from an ancestor
 `origin/main`. Missing history, mixed changes, unknown paths and manual
 dispatches run conformance. See [the scope rules](../../scripts/ci/protected-mail-scope.mjs).

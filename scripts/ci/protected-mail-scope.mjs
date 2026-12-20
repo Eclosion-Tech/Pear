@@ -29,10 +29,18 @@ const ordinaryFile = change => [change.oldMode, change.newMode].every(mode => ['
 export const isPresentationChange = change => ordinaryFile(change) && (documentation(change.path) || presentation.has(change.path));
 
 function isUnrelatedPearChange(root, change) {
+  if (change.path === '.env.example') {
+    // Only non-mail comments and blank lines may change. Preserve every
+    // active setting and every mail-related line, including commented keys.
+    if (change.oldMode !== '100644' || change.newMode !== '100644') return false;
+    const settings = revision => git(root, ['cat-file', 'blob', revision]).split('\n')
+      .filter(line => !/^\s*(?:#|$)/.test(line) || /mail|imap|smtp|sentinel|protected/i.test(line));
+    return JSON.stringify(settings(change.oldSha)) === JSON.stringify(settings(change.newSha));
+  }
   if (ordinaryFile(change) && packaging.has(change.path)) return true;
   if (!isPresentationChange(change)) return false;
   if (documentation(change.path)) return true;
-  // An audited UI file can later acquire mail functionality. Its previous and
+  // An audited file can later acquire mail functionality. Its previous and
   // new contents must both remain unrelated to the protected-mail surface.
   for (const [mode, revision] of [[change.oldMode, change.oldSha], [change.newMode, change.newSha]]) {
     if (mode !== '000000' && /protected.?mail|sentinel/i.test(git(root, ['cat-file', 'blob', revision]))) return false;

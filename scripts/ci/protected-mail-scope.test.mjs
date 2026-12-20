@@ -109,3 +109,20 @@ test('initial topic push requires a proven nonempty diff from main', t => {
   put(f.root, 'docs/another.md');
   assert.equal(assessScope({ ...topic, head: f.pin() }).run, true);
 });
+
+test('example environment docs can change without hiding active or mail settings', t => {
+  const f = fixture(t);
+  const settings = 'PORT=3001\n# PEAR_MAIL_ALLOW_PRIVATE_HOSTS=false\n';
+  put(f.root, '.env.example', settings);
+  const base = f.pin();
+  const check = text => {
+    put(f.root, '.env.example', text);
+    return assessScope({ root: f.root, base, head: f.pin(), fetchMissing: false }).run;
+  };
+  put(f.root, 'README.md', 'Setup instructions');
+  assert.equal(check(settings + '\n# PEAR_STDB_URL=http://localhost\n'), false);
+  assert.equal(check(settings + 'PEAR_STDB_URL=http://localhost\n'), true);
+  assert.equal(check(settings.replace('false', 'true')), true);
+  assert.equal(check('PORT=3001\n'), true);
+  assert.equal(check(settings + '# PEAR_PROTECTED_MAIL_WASM=example\n'), true);
+});
