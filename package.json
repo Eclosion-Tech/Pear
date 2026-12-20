@@ -13,6 +13,7 @@
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
     "generate": "pnpm --filter web generate",
+    "snapshot": "pnpm --filter @pear/worker snapshot",
     "worker": "pnpm --filter @pear/worker dev",
     "worker:generate": "pnpm --filter @pear/worker generate",
     "sentinel:test": "pnpm --filter @eclosion-tech/sentinel test",

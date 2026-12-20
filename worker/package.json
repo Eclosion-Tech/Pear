@@ -5,6 +5,7 @@
   "description": "Pear LLM worker — Orcha agent that claims tasks from SpacetimeDB and executes them via Anthropic Claude",
   "type": "module",
   "scripts": {
+    "snapshot": "node --import tsx/esm src/snapshot-cli.ts",
     "dev": "pnpm --filter @pear/trellis-ui build && tsx watch src/index.ts",
     "start": "pnpm --filter @pear/trellis-ui build && node --import tsx/esm src/index.ts",
     "mcp:stdio": "pnpm --filter @pear/trellis-ui build && node --import tsx/esm src/mcp/stdio.ts",
