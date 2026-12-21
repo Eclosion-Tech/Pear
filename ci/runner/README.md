@@ -55,7 +55,32 @@ Pear owns source tests, generated-binding parity and protected-mail upgrade and
 restart conformance. Cloud retains exact release-artifact conformance, hosting,
 gateway, Orcha, backup integration and deployment checks.
 
-Historical-build caching and the conservative presentation/documentation scope
-rule are unchanged. Unknown paths, workflow changes and missing diff history
-run the full mail suite; the current module always builds separately. See
-`scripts/ci/protected-mail-scope.mjs` and its regression tests.
+## Protected-mail timing and coverage
+
+On pushes, the scope check can skip conformance for audited presentation,
+documentation, static image and container packaging changes. In `.env.example`
+only blank lines and non-mail comments are exempt. For a new topic
+branch with a zero before-SHA it requires a nonempty diff from an ancestor
+`origin/main`. Missing history, mixed changes, unknown paths and manual
+dispatches run conformance. See [the scope rules](../../scripts/ci/protected-mail-scope.mjs).
+
+The job pins Rust for the mail builds. When updating it, budget for one cold
+run. The [baseline manifest](../../scripts/ci/protected-mail-baselines.txt)
+lists the historical revisions. On a cache miss, CI builds those modules in
+isolated targets and saves the cache before starting live tests. The harness
+checks the receipts again on every run. Look for 14 `HIT protected_mail_baseline`
+lines in the live test step. The current module always builds separately.
+
+Three sequential database groups exercise populated upgrades and live checks.
+Each group checks the server for unexpected exits, panics and private fixture
+output before releasing its storage. A fourth, disk-backed server hosts the
+ten fresh checkpoints and their shared restart. Only after conformance passes
+do push runs use shorter checkpoint setup for admission, inference, results,
+connectors, reads and sparse reads. The other four fixtures depend on state
+from later scenarios. All ten run their full recovery checks.
+
+For the exhaustive second pass, dispatch the workflow manually or run
+`bash scripts/ci/test-protected-mail.sh` locally with the workspace dependencies,
+Docker and the Rust WASM target installed. To reuse historical builds locally,
+set `PEAR_PROTECTED_MAIL_BASELINE_CACHE` to an absolute directory. The
+`--prepare-baselines` option fills that cache without running live checks.

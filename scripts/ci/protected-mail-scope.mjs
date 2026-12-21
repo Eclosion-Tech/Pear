@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Only audited presentation files are exempt. In particular, web/lib, shared
+// Only audited presentation, packaging and documentation paths are exempt. Shared
 // packages, auth, dependencies, fixtures and newly introduced files run the gate.
 // Additions to this list require checking the protected-mail fixture imports.
 const presentation = new Set([
@@ -15,15 +15,32 @@ const presentation = new Set([
   'web/src/lib/workspace-record-navigation.test.ts',
   'web/src/lib/authored-page-records.test.ts',
 ]);
+// The harness launches the pinned SpacetimeDB image itself. It never
+// reads Compose configuration, builds product images or loads web styles.
+const packaging = new Set([
+  '.dockerignore', 'docker-compose.yml', 'web/.dockerignore',
+  'web/Dockerfile', 'worker/Dockerfile', 'web/app/globals.css',
+  'web/public/narration/reader-highlight.css',
+]);
 const sha = /^[0-9a-f]{40}$/;
-const documentation = path => /^(?:docs\/.*|[^/]+)\.md$/.test(path);
+const documentation = path => /^(?:docs\/.*|[^/]+)\.md$/.test(path) ||
+  /^(?:docs|web\/public)\/.+\.(?:png|jpe?g|webp|svg)$/.test(path);
 const ordinaryFile = change => [change.oldMode, change.newMode].every(mode => ['000000', '100644', '100755'].includes(mode));
 export const isPresentationChange = change => ordinaryFile(change) && (documentation(change.path) || presentation.has(change.path));
 
 function isUnrelatedPearChange(root, change) {
+  if (change.path === '.env.example') {
+    // Only non-mail comments and blank lines may change. Preserve every
+    // active setting and every mail-related line, including commented keys.
+    if (change.oldMode !== '100644' || change.newMode !== '100644') return false;
+    const settings = revision => git(root, ['cat-file', 'blob', revision]).split('\n')
+      .filter(line => !/^\s*(?:#|$)/.test(line) || /mail|imap|smtp|sentinel|protected/i.test(line));
+    return JSON.stringify(settings(change.oldSha)) === JSON.stringify(settings(change.newSha));
+  }
+  if (ordinaryFile(change) && packaging.has(change.path)) return true;
   if (!isPresentationChange(change)) return false;
   if (documentation(change.path)) return true;
-  // An audited UI file can later acquire mail functionality. Its previous and
+  // An audited file can later acquire mail functionality. Its previous and
   // new contents must both remain unrelated to the protected-mail surface.
   for (const [mode, revision] of [[change.oldMode, change.oldSha], [change.newMode, change.newSha]]) {
     if (mode !== '000000' && /protected.?mail|sentinel/i.test(git(root, ['cat-file', 'blob', revision]))) return false;
@@ -56,26 +73,38 @@ export function changes(root, base, head) {
   return result;
 }
 
-export function assessScope({ root = process.cwd(), base, head, fetchMissing = true } = {}) {
+export function assessScope({ root = process.cwd(), base, head, fetchMissing = true, event, ref } = {}) {
+  if (event !== undefined && event !== 'push') return { run: true, reason: 'Full conformance for non-push events' };
   try {
     if (!sha.test(base ?? '') || !sha.test(head ?? '')) throw Error('Missing PR revisions');
-    // A synthetic merge or an unexpected checkout is not a proven UI-only diff.
+    // A synthetic merge or an unexpected checkout cannot prove scope.
     if (git(root, ['rev-parse', 'HEAD']).trim() !== head) throw Error('Checkout differs from PR head');
+    // A branch creation has a zero before-SHA. Only use a known main
+    // ancestor for a new topic branch. Unknown history still requires the gate.
+    if (base === '0'.repeat(40) && event === 'push' && ref?.startsWith('refs/heads/') && ref !== 'refs/heads/main') {
+      base = git(root, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']).trim();
+      git(root, ['merge-base', '--is-ancestor', base, head]);
+      if (base === head) throw Error('No branch diff');
+    }
     ensureCommit(root, base, fetchMissing);
     ensureCommit(root, head, fetchMissing);
-    if (!changes(root, base, head).every(change => isUnrelatedPearChange(root, change))) {
-      return { run: true, reason: 'Changes outside the audited presentation/documentation allowlist' };
+    const diff = changes(root, base, head);
+    if (diff.length === 0 || !diff.every(change => isUnrelatedPearChange(root, change))) {
+      return { run: true, reason: 'Empty diff or changes outside audited paths' };
     }
-    return { run: false, reason: 'Only audited presentation files or documentation changed' };
+    return { run: false, reason: 'Only audited presentation, packaging or documentation files changed' };
   } catch {
     // Missing history, failed fetches, unusual modes and unknown event shapes
     // must never silently remove compatibility coverage.
-    return { run: true, reason: 'Could not prove the change is presentation/documentation only' };
+    return { run: true, reason: 'Could not verify an unrelated change' };
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const result = assessScope({ base: process.env.PR_BASE_SHA, head: process.env.PR_HEAD_SHA });
+  const result = assessScope({
+    base: process.env.PR_BASE_SHA, head: process.env.PR_HEAD_SHA,
+    event: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF,
+  });
   console.log(`protected-mail: ${result.run ? 'RUN' : 'SKIP'} — ${result.reason}`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `run=${result.run}\n`);
 }

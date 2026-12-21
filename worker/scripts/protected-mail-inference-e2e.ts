@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { focusRestartSeed, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, prepareMailInference } from "../../packages/sentinel/src/index.js";
 import { admitProtectedMailInference, beginProtectedMailInferenceDispatch } from "../src/mail/protected-inference-claim.js";
@@ -52,7 +53,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -524,6 +524,11 @@ async function main(): Promise<void> {
       await atomicDenial(() => admit(account, [String(mainArgs[0]), "private-run", mainUnit.sources[0], event("private-admission")]), "protected_mail_inference_broker_required");
     }
     console.log("PASS protected_mail_inference_owner_and_broker_boundaries");
+    // The isolated fresh database now has every prerequisite for recovery.
+    if (focusRestartSeed(restartPhase, baselineWasm)) {
+      await writeRestartCheckpoint();
+      return;
+    }
 
     stage = "owner_scoped_nonce_cannot_preempt_another_grant";
     const nonceOtherUnit = await seedUnit("nonce-other-collection", 1), foreignUnit = await seedUnit("nonce-other-owner", 1, other), secondBroker = await actor();
@@ -836,7 +841,10 @@ async function main(): Promise<void> {
     await atomicDenial(() => owner.transport.call("import_v_2_begin", [JSON.stringify({ format: "pear-snapshot-v2" })]), "protected_mail_restore_not_supported");
     console.log("PASS protected_mail_inference_private_projection_and_export_boundaries");
 
-    if (restartPhase === "seed") {
+    if (restartPhase === "seed") await writeRestartCheckpoint();
+    stage = "complete";
+
+    async function writeRestartCheckpoint() {
       stage = "restart_three_lifecycle_states_checkpoint";
       const restartUnit = await seedUnit("restart", 4), restartIssue = await issue(restartUnit, "restart", { operations: 3, outputTokens: 384 });
       const restartGrant = String(restartIssue[0]); await start(restartGrant, "restart-root");
@@ -868,7 +876,6 @@ async function main(): Promise<void> {
       retainFixture = true;
       console.log("PASS protected_mail_inference_restart_checkpoint_written");
     }
-    stage = "complete";
   } finally {
     const cleanup: Promise<unknown>[] = [];
     if (publisherIdentity) {

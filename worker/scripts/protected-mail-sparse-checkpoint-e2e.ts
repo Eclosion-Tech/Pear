@@ -13,6 +13,7 @@ import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport
 import { decodeOptionSome } from "../../web/src/lib/api-endpoint/codec.js";
 import { buildPearSnapshotV2, SNAPSHOT_TABLES_V2, snapshotExportQueriesV2 } from "../../packages/snapshot-core/src/index.js";
 import { subscribeToAvailableTables } from "../src/subscriptions.js";
+import { checkDeniedWrite, sorted } from "./protected-mail-fixture-state.js";
 import { drainFixtureConnections, retainFixtureDatabaseUntilServerCleanup } from "./protected-mail-fixture-lifecycle.js";
 import { inferenceGrantId, prepareConnectorSelection, prepareConnectorRead, prepareMailIngestion, prepareConnectorDiscovery, prepareConnectorSparseCheckpoint } from "../../packages/sentinel/src/index.js";
 import type { InferenceResultDeclarationV1, MailIngestionEntry, ProtectedMailPreparedMessage } from "../../packages/sentinel/src/index.js";
@@ -71,7 +72,6 @@ function localBase(raw: string): string {
   assert.ok(!raw.includes("?") && !raw.includes("#"), "origin_only_required");
   return value.origin;
 }
-const sorted = (rows: Row[]): Row[] => rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 function containsMarker(value: unknown): boolean {
   if (typeof value === "string") return value.includes(marker);
   if (Array.isArray(value)) {
@@ -347,11 +347,6 @@ async function main(): Promise<void> {
     let activeTables: readonly string[] = baselineWasm ? old53Tables : privateTables;
     async function state(names: readonly string[] = activeTables): Promise<Record<string, Row[]>> {
       return Object.fromEntries(await Promise.all(names.map(async table => [table, sorted(await publisher.transport.sql<Row>(`SELECT * FROM ${table}`))])));
-    }
-    async function atomicDenial(operation: () => Promise<unknown>, code?: string): Promise<void> {
-      const before = await state();
-      await denied(operation(), code);
-      assert.deepEqual(await state(), before, "rejected_write_not_atomic");
     }
     async function subscribe(account: Actor, queries: string[]): Promise<void> {
       await new Promise<void>((resolve, reject) => {
@@ -682,7 +677,10 @@ async function main(): Promise<void> {
       if (result.kind === "denied") throw Error(result.reason);
       assert.equal(result.kind, "ok", "sparse_ack_transport_unknown"); return result.value;
     }
-    async function sparseDenied(work: () => Promise<unknown>, code?: string) { await atomicDenial(work, code); await assertOld(); }
+    async function sparseDenied(work: () => Promise<unknown>, code?: string, before?: Record<string, Row[]>) {
+      await checkDeniedWrite(state, () => denied(work(), code), oldExpected, before);
+      assert.deepEqual(await state(effectsTables), effectsExpected, "denial_changed_ordinary_effects");
+    }
     function assertCursorAdvance(before: Record<string, Row[]>, after: Record<string, Row[]>, receipt: Awaited<ReturnType<typeof sparseAck>>) {
       const cursor = before.protected_mail_connector_cursor.find(row => row.id === receipt.cursorId), changed = after.protected_mail_connector_cursor.find(row => row.id === receipt.cursorId);
       assert.ok(cursor && changed && Number(changed.generation) === Number(cursor.generation) + 1 && String(changed.generation) === receipt.cursorGeneration
@@ -709,11 +707,12 @@ async function main(): Promise<void> {
     }
     stage = "exact_owner_roles_preexisting_sources_and_no_backfill";
     const retainedRequest = sparseRequest(retainedObservation.preview.id, "retained-present"), hidden = () => [publisher, admin, other, ai, hybrid, anonymous, broker, unbound];
+    const beforeOwnerDenials = await state();
     for (const account of hidden()) for (const id of [retainedObservation.preview.id, "0".repeat(64), "malformed"]) {
       const req: SparseRequest = [id, ...retainedRequest.slice(1)] as SparseRequest;
-      await sparseDenied(() => procedure(account, "review_protected_mail_sparse_checkpoint", [req]), "protected_mail_sparse_checkpoint_owner_required");
-      await sparseDenied(() => account.transport.call("issue_protected_mail_sparse_checkpoint", [req, 1, event("fake-snapshot"), event("fake-manifest")]), "protected_mail_sparse_checkpoint_owner_required");
-      await sparseDenied(() => account.transport.call("revoke_protected_mail_sparse_checkpoint", [hashFields("pear-mail-sparse-checkpoint-v1", [id]), event("unauthorized-revoke")]), "protected_mail_sparse_checkpoint_owner_required");
+      await sparseDenied(() => procedure(account, "review_protected_mail_sparse_checkpoint", [req]), "protected_mail_sparse_checkpoint_owner_required", beforeOwnerDenials);
+      await sparseDenied(() => account.transport.call("issue_protected_mail_sparse_checkpoint", [req, 1, event("fake-snapshot"), event("fake-manifest")]), "protected_mail_sparse_checkpoint_owner_required", beforeOwnerDenials);
+      await sparseDenied(() => account.transport.call("revoke_protected_mail_sparse_checkpoint", [hashFields("pear-mail-sparse-checkpoint-v1", [id]), event("unauthorized-revoke")]), "protected_mail_sparse_checkpoint_owner_required", beforeOwnerDenials);
     }
     const retainedPreview = await reviewSparse(retainedRequest), retainedManifest = JSON.parse(retainedPreview.canonical);
     const originalCosts = mainUnit.messages.slice(1, 3).map(input => ["pear-protected-mail-content-v1", "external_mail", String(input[0]), String(input[1]), String(input[2]), "received", ...input.slice(4).map(String)]

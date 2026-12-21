@@ -22,6 +22,7 @@ cleanup_protected_mail() {
       if [[ ! "$protected_mail_container_exit" =~ ^[0-9]+$ ]]; then
         protected_mail_container_exit=unknown
       fi
+      docker inspect "$protected_mail_container" --format 'FAIL protected_mail_ci_oom killed={{.State.OOMKilled}}' >&2 || true
       # Never print container logs: once conformance starts they may contain
       # fixture identifiers or bearer-bearing transport diagnostics.
       printf 'FAIL protected_mail_ci_container state=%s exit_code=%s\n' "$protected_mail_state" "$protected_mail_container_exit" >&2
@@ -105,6 +106,22 @@ try {
 }
 JS
 }
+# Release batches of module hosts before the next group. Individual DELETEs
+# race pending disconnects on 2.0.3. Check each server before discarding it.
+# All ten restart checkpoints still share a single disk-backed server.
+protected_mail_next_database() {
+  protected_mail_set_phase "$1"
+  protected_mail_assert_database_alive
+  docker rm --force --volumes "$protected_mail_container" >/dev/null
+  protected_mail_container=""
+  protected_mail_launch_database
+  protected_mail_wait_database
+}
+
+if [[ $# -gt 0 && ( $# -ne 1 || "$1" != --prepare-baselines ) ]]; then
+  echo "Usage: $0 [--prepare-baselines]" >&2
+  exit 2
+fi
 protected_mail_set_phase remove_stale_databases
 # A cancelled run is killed before the trap above can remove its database,
 # which then holds memory on the host. Free it before building anything. A
@@ -120,7 +137,7 @@ export PEAR_PROTECTED_MAIL_RETAIN_UNTIL_SERVER_CLEANUP=1
 # Restart phases/checkpoints belong exclusively to this wrapper's owned server
 # and temp directory. An inherited phase must not replace an ordinary fixture
 # run or cause a caller's checkpoint to be read, overwritten or removed.
-unset PEAR_COMPOSITION_BASELINE_WASM PEAR_AUTHORITY_RESTART_PHASE PEAR_AUTHORITY_RESTART_STATE_FILE \
+unset PEAR_PROTECTED_MAIL_FOCUSED_SEED PEAR_COMPOSITION_BASELINE_WASM PEAR_AUTHORITY_RESTART_PHASE PEAR_AUTHORITY_RESTART_STATE_FILE \
   PEAR_ADMISSION_RESTART_PHASE PEAR_ADMISSION_RESTART_STATE_FILE \
   PEAR_INFERENCE_RESTART_PHASE PEAR_INFERENCE_RESTART_STATE_FILE \
   PEAR_RESULT_RESTART_PHASE PEAR_RESULT_RESTART_STATE_FILE \
@@ -131,97 +148,40 @@ unset PEAR_COMPOSITION_BASELINE_WASM PEAR_AUTHORITY_RESTART_PHASE PEAR_AUTHORITY
   PEAR_SPARSE_CHECKPOINT_RESTART_PHASE PEAR_SPARSE_CHECKPOINT_RESTART_STATE_FILE \
   PEAR_SPARSE_READ_RESTART_PHASE PEAR_SPARSE_READ_RESTART_STATE_FILE
 
+# One pin per populated upgrade. The optional warm-up only populates the
+# historical cache. Normal runs revalidate each receipt and copy its bytes
+# into this run's private directory, even after a successful cache restore.
+while read -r phase variable revision; do
+  [[ "$phase" =~ ^[a-z_]+$ && "$variable" =~ ^PEAR_[A-Z_]+_WASM$ && "$revision" =~ ^[0-9a-f]{40}$ ]]
+  if [[ "${1:-}" == --prepare-baselines || -z "${!variable:-}" ]]; then
+    protected_mail_set_phase "build_$phase"
+    node scripts/ci/build-protected-mail-baseline.mjs "$revision" "$protected_mail_tmp/$phase.wasm" </dev/null
+    export "$variable=$protected_mail_tmp/$phase.wasm"
+  fi
+done < scripts/ci/protected-mail-baselines.txt
+
+# Keep this list independent of the manifest. A missing pin must never turn
+# a populated upgrade into a second fresh-install test.
+if [[ ! -s "$PEAR_UPGRADE_FROM_WASM" || ! -s "$PEAR_SOURCE_STATE_BASELINE_WASM" \
+  || ! -s "$PEAR_INSTRUCTION_BASELINE_WASM" || ! -s "$PEAR_AUTHORITY_BASELINE_WASM" \
+  || ! -s "$PEAR_INSTRUCTION_INPUT_BASELINE_WASM" || ! -s "$PEAR_ADMISSION_BASELINE_WASM" \
+  || ! -s "$PEAR_INFERENCE_BASELINE_WASM" || ! -s "$PEAR_RESULT_BASELINE_WASM" \
+  || ! -s "$PEAR_CONNECTOR_BASELINE_WASM" || ! -s "$PEAR_READ_BASELINE_WASM" || ! -s "$PEAR_INGESTION_BASELINE_WASM" \
+  || ! -s "$PEAR_DISCOVERY_BASELINE_WASM" || ! -s "$PEAR_SPARSE_CHECKPOINT_BASELINE_WASM" || ! -s "$PEAR_SPARSE_READ_BASELINE_WASM" ]]; then
+  echo "FAIL protected_mail_ci_incomplete_baselines" >&2
+  exit 1
+fi
+
+if [[ "${1:-}" == --prepare-baselines ]]; then
+  protected_mail_set_phase baselines_ready
+  exit 0
+fi
+
 # The access fixture imports web MCP tools, including the shared page-panel
 # package. Direct fixture execution does not run the web/worker test prebuild.
 protected_mail_set_phase build_fixture_dependencies
 pnpm --filter @pear/trellis-ui build
 
-# Pinned last schema before private storage. Keep additive-upgrade coverage even
-# after this gate runs on main, rather than comparing a schema to itself.
-protected_mail_baseline_rev=7813c666fb9acfd1607d4457f033dfac3b91bb03
-protected_mail_storage_baseline_rev=408076b0590ba5033e5f485f94a9424e5426c240
-protected_mail_instruction_baseline_rev=44abbcd730c33e7c4200956d46ced3d714564254
-protected_mail_authority_baseline_rev=0e12936bf6a63f7627efa99e426b2067668bfc2a
-protected_mail_instruction_input_baseline_rev=941dee483bc2a753b9b27678ff4aca9d9824c9df
-protected_mail_admission_baseline_rev=3d22c05f8920dcbe8605f172f13af4e0fe5925c8
-protected_mail_inference_baseline_rev=f96337f9fdf88e1009ece81adfd4ea8a5b73ca61
-protected_mail_result_baseline_rev=53acbfdde0869108346cdb1e1eb6696b40e85206
-protected_mail_connector_baseline_rev=4f32a8184ded0a5d4c0cbfe23d1b2c51d3ce3053
-protected_mail_read_baseline_rev=a37945ff9343c9fc4a99347bb9fc05ebb9620937
-protected_mail_ingestion_baseline_rev=caacdb53d55d84ea745bdee5101309095c6d7b6b
-protected_mail_discovery_baseline_rev=0f598f25a8fc66c81dcc2fa1490701d26cb3537f
-protected_mail_sparse_checkpoint_baseline_rev=da7bc7f13e47aae9e3d548803844ecf79a8e98d5
-protected_mail_sparse_read_baseline_rev=25918b61058b5b4780fa3e28e0c922ddc550321a
-if [[ -z "${PEAR_UPGRADE_FROM_WASM:-}" ]]; then
-  protected_mail_set_phase build_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_baseline_rev" "$protected_mail_tmp/baseline.wasm"
-  export PEAR_UPGRADE_FROM_WASM="$protected_mail_tmp/baseline.wasm"
-fi
-if [[ -z "${PEAR_SOURCE_STATE_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_storage_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_storage_baseline_rev" "$protected_mail_tmp/storage-baseline.wasm"
-  export PEAR_SOURCE_STATE_BASELINE_WASM="$protected_mail_tmp/storage-baseline.wasm"
-fi
-if [[ -z "${PEAR_INSTRUCTION_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_instruction_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_instruction_baseline_rev" "$protected_mail_tmp/instruction-baseline.wasm"
-  export PEAR_INSTRUCTION_BASELINE_WASM="$protected_mail_tmp/instruction-baseline.wasm"
-fi
-if [[ -z "${PEAR_AUTHORITY_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_authority_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_authority_baseline_rev" "$protected_mail_tmp/authority-baseline.wasm"
-  export PEAR_AUTHORITY_BASELINE_WASM="$protected_mail_tmp/authority-baseline.wasm"
-fi
-if [[ -z "${PEAR_INSTRUCTION_INPUT_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_instruction_input_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_instruction_input_baseline_rev" "$protected_mail_tmp/instruction-input-baseline.wasm"
-  export PEAR_INSTRUCTION_INPUT_BASELINE_WASM="$protected_mail_tmp/instruction-input-baseline.wasm"
-fi
-if [[ -z "${PEAR_ADMISSION_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_admission_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_admission_baseline_rev" "$protected_mail_tmp/admission-baseline.wasm"
-  export PEAR_ADMISSION_BASELINE_WASM="$protected_mail_tmp/admission-baseline.wasm"
-fi
-if [[ -z "${PEAR_INFERENCE_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_inference_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_inference_baseline_rev" "$protected_mail_tmp/inference-baseline.wasm"
-  export PEAR_INFERENCE_BASELINE_WASM="$protected_mail_tmp/inference-baseline.wasm"
-fi
-if [[ -z "${PEAR_RESULT_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_result_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_result_baseline_rev" "$protected_mail_tmp/result-baseline.wasm"
-  export PEAR_RESULT_BASELINE_WASM="$protected_mail_tmp/result-baseline.wasm"
-fi
-if [[ -z "${PEAR_CONNECTOR_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_connector_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_connector_baseline_rev" "$protected_mail_tmp/connector-baseline.wasm"
-  export PEAR_CONNECTOR_BASELINE_WASM="$protected_mail_tmp/connector-baseline.wasm"
-fi
-if [[ -z "${PEAR_READ_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_read_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_read_baseline_rev" "$protected_mail_tmp/read-baseline.wasm"
-  export PEAR_READ_BASELINE_WASM="$protected_mail_tmp/read-baseline.wasm"
-fi
-if [[ -z "${PEAR_INGESTION_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_ingestion_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_ingestion_baseline_rev" "$protected_mail_tmp/ingestion-baseline.wasm"
-  export PEAR_INGESTION_BASELINE_WASM="$protected_mail_tmp/ingestion-baseline.wasm"
-fi
-if [[ -z "${PEAR_DISCOVERY_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_discovery_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_discovery_baseline_rev" "$protected_mail_tmp/discovery-baseline.wasm"
-  export PEAR_DISCOVERY_BASELINE_WASM="$protected_mail_tmp/discovery-baseline.wasm"
-fi
-if [[ -z "${PEAR_SPARSE_CHECKPOINT_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_sparse_checkpoint_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_sparse_checkpoint_baseline_rev" "$protected_mail_tmp/sparse_checkpoint-baseline.wasm"
-  export PEAR_SPARSE_CHECKPOINT_BASELINE_WASM="$protected_mail_tmp/sparse_checkpoint-baseline.wasm"
-fi
-if [[ -z "${PEAR_SPARSE_READ_BASELINE_WASM:-}" ]]; then
-  protected_mail_set_phase build_sparse_read_baseline
-  node scripts/ci/build-protected-mail-baseline.mjs "$protected_mail_sparse_read_baseline_rev" "$protected_mail_tmp/sparse_read-baseline.wasm"
-  export PEAR_SPARSE_READ_BASELINE_WASM="$protected_mail_tmp/sparse_read-baseline.wasm"
-fi
 if [[ -z "${PEAR_PROTECTED_MAIL_WASM:-}" ]]; then
   protected_mail_set_phase build_current
   # Cargo can reuse a path package's older artifact across these source
@@ -232,31 +192,15 @@ if [[ -z "${PEAR_PROTECTED_MAIL_WASM:-}" ]]; then
   export PEAR_PROTECTED_MAIL_WASM="$protected_mail_tmp/current.wasm"
 fi
 protected_mail_set_phase verify_artifacts
-if [[ ! -s "$PEAR_UPGRADE_FROM_WASM" || ! -s "$PEAR_SOURCE_STATE_BASELINE_WASM" \
-  || ! -s "$PEAR_INSTRUCTION_BASELINE_WASM" || ! -s "$PEAR_AUTHORITY_BASELINE_WASM" \
-  || ! -s "$PEAR_INSTRUCTION_INPUT_BASELINE_WASM" || ! -s "$PEAR_ADMISSION_BASELINE_WASM" \
-  || ! -s "$PEAR_INFERENCE_BASELINE_WASM" || ! -s "$PEAR_RESULT_BASELINE_WASM" \
-  || ! -s "$PEAR_CONNECTOR_BASELINE_WASM" || ! -s "$PEAR_READ_BASELINE_WASM" || ! -s "$PEAR_INGESTION_BASELINE_WASM" \
-  || ! -s "$PEAR_DISCOVERY_BASELINE_WASM" || ! -s "$PEAR_SPARSE_CHECKPOINT_BASELINE_WASM" || ! -s "$PEAR_SPARSE_READ_BASELINE_WASM" || ! -s "$PEAR_PROTECTED_MAIL_WASM" ]]; then
-  exit 1
-fi
-if cmp -s "$PEAR_UPGRADE_FROM_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_SOURCE_STATE_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_INSTRUCTION_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_AUTHORITY_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_INSTRUCTION_INPUT_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_ADMISSION_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_INFERENCE_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_RESULT_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_CONNECTOR_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_READ_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_INGESTION_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_DISCOVERY_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_SPARSE_CHECKPOINT_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM" \
-  || cmp -s "$PEAR_SPARSE_READ_BASELINE_WASM" "$PEAR_PROTECTED_MAIL_WASM"; then
-  printf 'FAIL protected_mail_ci_artifacts_identical\n' >&2
-  exit 1
-fi
+[[ -s "$PEAR_PROTECTED_MAIL_WASM" ]]
+while read -r phase variable revision; do
+  if cmp -s "${!variable}" "$PEAR_PROTECTED_MAIL_WASM"; then
+    printf 'FAIL protected_mail_ci_artifacts_identical phase=%s\n' "$phase" >&2
+    exit 1
+  else
+    [[ "$?" == 1 ]] # cmp errors must fail the gate too
+  fi
+done < scripts/ci/protected-mail-baselines.txt
 
 protected_mail_set_phase start_database
 # Use an explicit loopback port so a restart retains the checkpoint's exact
@@ -308,6 +252,7 @@ protected_mail_set_phase run_admission_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-admission-e2e.ts "$protected_mail_base"
 protected_mail_set_phase run_inference_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-inference-e2e.ts "$protected_mail_base"
+protected_mail_next_database start_result_group_database
 protected_mail_set_phase run_result_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-result-e2e.ts "$protected_mail_base"
 protected_mail_set_phase run_connector_conformance
@@ -318,6 +263,7 @@ protected_mail_set_phase run_executor_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-executor-e2e.ts "$protected_mail_base"
 protected_mail_set_phase run_ingestion_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-ingestion-e2e.ts "$protected_mail_base"
+protected_mail_next_database start_discovery_group_database
 protected_mail_set_phase run_discovery_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-discovery-e2e.ts "$protected_mail_base"
 protected_mail_set_phase run_sparse_checkpoint_conformance
@@ -328,16 +274,12 @@ protected_mail_set_phase run_sparse_executor_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-sparse-executor-e2e.ts "$protected_mail_base"
 protected_mail_set_phase run_composition_conformance
 pnpm --filter @pear/worker exec node --import tsx/esm scripts/protected-mail-composition-e2e.ts "$protected_mail_base"
-protected_mail_set_phase finish_conformance_database
-protected_mail_assert_database_alive
-# These completed conformance databases have no restart checkpoints. Release
-# their module hosts/storage as a whole rather than retaining them alongside
-# every durability fixture. Do not DELETE individual live databases on 2.0.3.
-docker rm --force --volumes "$protected_mail_container" >/dev/null
-protected_mail_container=""
-protected_mail_set_phase start_restart_group_database
-protected_mail_launch_database
-protected_mail_wait_database
+protected_mail_next_database start_restart_group_database
+# Only focus fresh seeds after *all* upgrade and conformance checks passed.
+# Manual dispatches and standalone runs retain the exhaustive second pass.
+if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
+  export PEAR_PROTECTED_MAIL_FOCUSED_SEED=1
+fi
 protected_mail_set_phase seed_authority_restart
 PEAR_AUTHORITY_BASELINE_WASM="" PEAR_AUTHORITY_RESTART_PHASE=seed \
   PEAR_AUTHORITY_RESTART_STATE_FILE="$protected_mail_tmp/restart-state.json" \
