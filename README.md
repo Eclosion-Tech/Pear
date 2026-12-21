@@ -132,10 +132,10 @@ From the repository root, build the module before the first start and after modu
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo build --locked --release --target wasm32-unknown-unknown --manifest-path server/spacetimedb/Cargo.toml && \
-  docker compose up -d
+  docker compose up -d --build
 ```
 
-Use an isolated development machine. The default Compose file publishes the database and storage ports on all interfaces and includes development credentials. Keep those ports off public networks. See the known [image build](https://codeberg.org/Eclosion-Tech/pear/issues/86) and [Next.js build](https://codeberg.org/Eclosion-Tech/pear/issues/87) issues if building from a clean checkout.
+Use an isolated development machine. The default Compose file publishes the database and storage ports on all interfaces and includes development credentials. Keep those ports off public networks.
 
 | Service | URL |
 |---|---|
@@ -143,6 +143,10 @@ Use an isolated development machine. The default Compose file publishes the data
 | Web client | `http://localhost:3001` |
 
 Compose also brings up **Garage** (or your configured S3-compatible backend) for attachment uploads — see `docker-compose.yml` and `.env.example` for variables.
+
+The web and worker images build from the repository root using the checked-in bindings and vendored packages. Both images disable Next.js telemetry. Semantic search downloads the MiniLM model from Hugging Face on the first embedding request in a new web container.
+
+To check the images without starting the database, run `bash scripts/ci/test-container-images.sh`. Add `--embeddings` to download the model and verify a real embedding.
 
 ### 2. Create an account
 
