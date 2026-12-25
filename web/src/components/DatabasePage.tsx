@@ -24,6 +24,7 @@ export function DatabasePage({ page }: DatabasePageProps) {
   const { idbNamespace } = useWorkspace();
   const databaseKey = `${idbNamespace}:${page.id}`;
   const [scrollPane, setScrollPane] = useState<HTMLDivElement | null>(null);
+  const [calendar, setCalendar] = useState(false);
   const aiPanel = useWorkspaceAiPanel();
   const router = useRouter();
   const updateTitle = useUpdatePageTitle();
@@ -48,10 +49,34 @@ export function DatabasePage({ page }: DatabasePageProps) {
     }, 400);
   }
 
-  return (
-    <div className="relative flex h-full min-h-0 min-w-0 flex-col">
-      <div className={`shrink-0 px-4 pt-4 pb-2 md:block md:px-8 md:pt-8 md:pb-4 ${historyOpen ? "hidden" : ""}`}>
-        <PageTemplatePicker key={String(page.id)} pageId={page.id} />
+  const menuItems = [
+    {
+      label: "Clear cache for this page",
+      onClick: async () => {
+        await clearIdbCacheForPage(page.id, idbNamespace);
+        window.location.reload();
+      },
+    },
+    {
+      label: "Clear cache for workspace",
+      onClick: async () => {
+        await clearIdbCache(idbNamespace);
+        window.location.reload();
+      },
+    },
+    {
+      label: "Move to trash",
+      onClick: () => {
+        deletePage({ pageId: page.id });
+        router.push("/workspace");
+      },
+      destructive: true,
+    },
+  ];
+  const template = <PageTemplatePicker key={String(page.id)} pageId={page.id} />;
+  const pageHeader = (
+      <div className={calendar ? "p-2" : `shrink-0 px-4 pt-4 pb-2 md:block md:px-8 md:pt-8 md:pb-4 ${historyOpen ? "hidden" : ""}`}>
+        {!calendar && template}
         <Breadcrumb ancestors={ancestors} currentTitle={title} />
         <div className="flex flex-wrap items-center gap-1 mt-1 md:flex-nowrap md:gap-3">
           <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:flex-1 md:gap-3">
@@ -110,37 +135,23 @@ export function DatabasePage({ page }: DatabasePageProps) {
             </svg>
           </button>
           <PageAccessMenu key={String(page.id)} pageId={page.id} />
-          <PageMoreMenu
-            items={[
-              {
-                label: "Clear cache for this page",
-                onClick: async () => {
-                  await clearIdbCacheForPage(page.id, idbNamespace);
-                  window.location.reload();
-                },
-              },
-              {
-                label: "Clear cache for workspace",
-                onClick: async () => {
-                  await clearIdbCache(idbNamespace);
-                  window.location.reload();
-                },
-              },
-              {
-                label: "Move to trash",
-                onClick: () => {
-                  deletePage({ pageId: page.id });
-                  router.push("/workspace");
-                },
-                destructive: true,
-              },
-            ]}
-          />
+          {!calendar && <PageMoreMenu items={menuItems} />}
         </div>
-        <p className="text-xs text-neutral-400 dark:text-neutral-600 mt-1">Database</p>
+        {!calendar && <p className="text-xs text-neutral-400 dark:text-neutral-600 mt-1">Database</p>}
       </div>
-      <div ref={setScrollPane} className={`min-h-0 min-w-0 flex-1 overflow-auto px-2 pb-8 md:block md:px-4 ${historyOpen ? "hidden" : ""}`}>
-        <GridView key={databaseKey} page={page} databaseKey={databaseKey} scrollPane={scrollPane} />
+  );
+
+  return (
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col">
+      {!calendar && pageHeader}
+      <div ref={setScrollPane} className={`min-h-0 min-w-0 flex-1 overflow-auto px-2 md:block md:px-4 ${calendar ? "" : "pb-8"} ${historyOpen ? "hidden" : ""}`}>
+        <GridView
+          key={databaseKey}
+          page={page}
+          databaseKey={databaseKey}
+          scrollPane={scrollPane}
+          calendarPage={{ title, menuItems, template, settings: pageHeader, onActive: setCalendar }}
+        />
       </div>
 
       {/* History panel — fixed overlay so it doesn't shrink the grid */}
