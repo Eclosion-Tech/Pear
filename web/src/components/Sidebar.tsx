@@ -3,6 +3,7 @@
 import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useParams, useRouter, usePathname } from "next/navigation";
+import { useDisplayMode } from "./DisplayMode";
 import { useTheme } from "next-themes";
 import {
   usePages,
@@ -101,6 +102,7 @@ function SidebarItem({
   onCloseEmojiPicker,
   updatePageIcon,
 }: SidebarItemProps) {
+  const { mode } = useDisplayMode();
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const id = String(page.id);
   const isActive = id === activeId;
@@ -160,7 +162,7 @@ function SidebarItem({
       )}
 
       <div
-        draggable
+        draggable={mode === "standard"}
         onDragStart={(e) => {
           e.stopPropagation();
           // Also expose the page for external drop targets (e.g. the AI chat
@@ -666,6 +668,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     <>
     <aside
       id="workspace-navigation"
+      data-collapsed={desktopCollapsed}
       aria-label="Workspace navigation"
       onKeyDown={(event) => {
         if (mobileOpen && event.key === "Escape" && !event.defaultPrevented && !contextMenu && emojiPickerPageId == null && !selectedIds.size) {
@@ -843,7 +846,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       )}
 
     </aside>
-    <div className={`relative hidden shrink-0 md:block ${desktopCollapsed ? "w-8" : "w-0"}`}>
+    <div data-collapsed={desktopCollapsed} className={`relative hidden shrink-0 md:block ${desktopCollapsed ? "w-8" : "w-0"}`}>
       <button type="button" aria-controls="workspace-navigation" aria-expanded={!desktopCollapsed}
         aria-label={desktopCollapsed ? "Show sidebar" : "Hide sidebar"}
         title={desktopCollapsed ? "Show sidebar" : "Hide sidebar"}

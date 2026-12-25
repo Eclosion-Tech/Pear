@@ -1,0 +1,174 @@
+/* Scope targets to workspace navigation and calendar surfaces. The row and
+   event dialogs are portals, so they carry the display preference too. */
+[data-pear-display="touch"] [data-page-options] {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+[data-pear-display="touch"]
+  :is(
+    #workspace-navigation button,
+    #workspace-navigation select,
+    button[aria-controls="workspace-navigation"],
+    [data-workspace-settings] aside a,
+    [data-workspace-settings] aside input,
+    [data-settings-section="appearance"] button,
+    [data-settings-section="calendar"] :is(button, label, a),
+    [data-workspace-calendar] :is(button, select, summary, a, label),
+    [data-event-schedule] :is(button, input)
+  ),
+[data-pear-display="touch"][data-event-dialog]
+  :is(button, a, select, input:not([type="checkbox"])),
+[data-pear-display="touch"][data-row-dialog]
+  :is([data-row-actions] > button, select[aria-label="Calendar copy"]) {
+  min-height: 44px;
+  font-size: 1rem;
+  touch-action: manipulation;
+}
+
+[data-pear-display="touch"]
+  :is(
+    #workspace-navigation button:not(:disabled),
+    button[aria-controls="workspace-navigation"],
+    [data-workspace-calendar] button:not([data-calendar-entry]),
+    [data-event-schedule] button
+  ),
+[data-pear-display="touch"][data-row-dialog] [data-row-actions] > button {
+  min-width: 44px;
+}
+
+[data-pear-display="touch"]
+  #workspace-navigation
+  button[aria-label="Settings"]
+  svg {
+  margin-inline: auto;
+}
+
+@media (min-width: 768px) {
+  [data-pear-display="touch"] #workspace-navigation {
+    width: 18rem;
+  }
+  [data-pear-display="touch"] #workspace-navigation[data-collapsed="true"] {
+    margin-left: -18rem;
+  }
+  [data-pear-display="touch"]
+    #workspace-navigation
+    > div:first-child
+    > div:first-child {
+    padding-right: 2.5rem;
+  }
+  [data-pear-display="touch"] #workspace-navigation + [data-collapsed="true"] {
+    width: 3.25rem;
+  }
+  [data-pear-display="touch"] #workspace-navigation + div > button {
+    height: 44px;
+    width: 44px;
+  }
+}
+
+[data-pear-display="touch"] [data-workspace-calendar] header h3 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+[data-pear-display="touch"]
+  [data-workspace-calendar]
+  header
+  :is(button, select) {
+  padding-inline: 0.85rem;
+  border-radius: 0.6rem;
+}
+
+[data-pear-display="touch"] [data-workspace-calendar] [data-calendar-day] {
+  height: 44px;
+  font-weight: 600;
+}
+
+[data-pear-display="touch"] [data-workspace-calendar] [data-calendar-entry] {
+  line-height: 1.25;
+  border-radius: 0.5rem;
+  padding-inline: 0.5rem;
+  user-select: none;
+}
+
+[data-pear-display="touch"] [data-workspace-calendar] a,
+[data-pear-display="touch"][data-event-dialog] a {
+  display: inline-flex;
+  align-items: center;
+}
+
+[data-pear-display="touch"]
+  :is([data-workspace-calendar], [data-settings-section="calendar"])
+  input[type="checkbox"],
+[data-pear-display="touch"][data-event-dialog] input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+[data-pear-display="touch"][data-event-dialog] {
+  width: min(32rem, calc(100% - 1rem));
+  max-height: 94dvh;
+  border-radius: 1rem;
+}
+
+[data-pear-display="touch"][data-event-dialog] :is(fieldset, legend),
+[data-pear-display="touch"] [data-event-schedule] {
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+
+[data-pear-display="touch"][data-event-dialog]
+  label:has(input[type="checkbox"]) {
+  min-height: 44px;
+}
+
+[data-pear-display="touch"][data-event-dialog]
+  :is(input:not([type="checkbox"]), select),
+[data-pear-display="touch"] [data-event-schedule] input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #8888;
+  border-radius: 0.5rem;
+  padding-inline: 0.6rem;
+}
+
+[data-pear-display="touch"] [data-event-schedule] form label {
+  flex: 1 1 15rem;
+}
+
+[data-pear-display="touch"] [data-event-schedule] :is([role="status"], p),
+[data-pear-display="touch"] [data-workspace-calendar] [role="status"] {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+[data-pear-display="touch"] [data-event-schedule] button,
+[data-pear-display="touch"][data-event-dialog] button {
+  padding: 0.5rem 0.85rem;
+  border: 1px solid #8886;
+  border-radius: 0.6rem;
+  font-weight: 500;
+}
+
+[data-pear-display="touch"] [data-workspace-calendar] [data-calendar-create],
+[data-pear-display="touch"] [data-event-schedule] button[type="submit"] {
+  background: #2563eb;
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+[data-pear-display="touch"] [data-event-schedule] button:active,
+[data-pear-display="touch"][data-event-dialog] button:active,
+[data-pear-display="touch"] [data-workspace-calendar] button:active {
+  filter: brightness(0.85);
+}
+
+/* Keep the title legible at seven columns even with the sidebar open. */
+[data-pear-display="touch"] [data-calendar-entry="inline"] [data-event-time] {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}

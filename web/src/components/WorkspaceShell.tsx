@@ -12,6 +12,8 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { DisplayModeProvider, useDisplayMode } from "./DisplayMode";
+import "./touch-mode.css";
 import {ComponentLibraryProvider} from "./component-renderers/ComponentLibraryProvider";
 import {useWorkspace} from "@/src/providers/WorkspaceProvider";
 import { Sidebar } from "@/src/components/Sidebar";
@@ -49,6 +51,15 @@ export function useWorkspaceAiPanel() {
  * {@link useWorkspaceAiPanel} without duplicating the pear standalone layout.
  */
 export function WorkspaceAiPanelLayout({ children }: { children: ReactNode }) {
+  return (
+    <DisplayModeProvider>
+      <WorkspacePanels>{children}</WorkspacePanels>
+    </DisplayModeProvider>
+  );
+}
+
+function WorkspacePanels({ children }: { children: ReactNode }) {
+  const { mode } = useDisplayMode();
   const {activeId}=useWorkspace();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -150,7 +161,7 @@ export function WorkspaceAiPanelLayout({ children }: { children: ReactNode }) {
   return (
     <ComponentLibraryProvider key={activeId??"workspace"}>
     <WorkspaceAiPanelContext.Provider value={contextValue}>
-      <div className="flex h-dvh min-w-0 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-200 overflow-hidden">
+      <div data-pear-display={mode} className="flex h-dvh min-w-0 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-200 overflow-hidden">
         <div className={`min-h-0 min-w-0 flex-1 flex-col md:flex-row lg:flex ${showingChat ? "hidden" : "flex"}`}>
           {children}
         </div>

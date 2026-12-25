@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { DisplayModeSettings } from "./DisplayMode";
 import { useTheme } from "next-themes";
 import { useAutomationRules } from "@/src/hooks/useAutomations";
 import { useAiUserProfiles } from "@/src/hooks/useAiUsers";
@@ -44,7 +45,7 @@ function SettingsLayout({ workspacePath, showHealth = false }: Props) {
     sections.find((item) => item.id === requested)?.id ?? "automations";
   const settingsPath = workspacePath + "/settings";
   return (
-    <div className="h-full overflow-auto bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 md:flex md:overflow-hidden">
+    <div data-workspace-settings className="h-full overflow-auto bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 md:flex md:overflow-hidden">
       <aside
         className={`${requested ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900/40 md:w-64 md:overflow-y-auto md:border-r`}
       >
@@ -66,6 +67,7 @@ function SettingsLayout({ workspacePath, showHealth = false }: Props) {
         />
       </aside>
       <main
+        data-settings-section={section}
         key={params?.toString()}
         className={`${requested ? "block" : "hidden md:block"} min-w-0 flex-1 md:overflow-y-auto`}
       >
@@ -254,6 +256,7 @@ function Appearance() {
           </button>
         </div>
       </div>
+      <DisplayModeSettings />
     </section>
   );
 }

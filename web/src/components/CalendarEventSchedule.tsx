@@ -3,12 +3,9 @@ import { useState } from "react";
 import { useReducer, useTable } from "spacetimedb/react";
 import { reducers, tables } from "@/src/module_bindings";
 import { dayMs } from "../lib/calendar/month";
-import {
-  canEditGoogleCalendar,
-  dayKey,
-  localDay,
-  minutes,
-} from "../lib/calendar/schedule";
+import { canEditGoogleCalendar } from "../lib/calendar/schedule";
+import { CalendarDateFields } from "./CalendarDateFields";
+import { eventTimes } from "../lib/calendar/eventTimes";
 
 import {
   useCalendarAccess,
@@ -106,17 +103,6 @@ export function ChangeStatus({
     </span>
   );
 }
-export function inputValue(ms: number, allDay: boolean) {
-  if (allDay) return dayKey(ms);
-  const min = minutes(ms);
-  return (
-    dayKey(localDay(ms)) +
-    "T" +
-    String(Math.floor(min / 60)).padStart(2, "0") +
-    ":" +
-    String(min % 60).padStart(2, "0")
-  );
-}
 export function CalendarEventSchedule({
   slot,
   schedule,
@@ -124,9 +110,15 @@ export function CalendarEventSchedule({
   slot: Slot;
   schedule: Schedule;
 }) {
-  const [editing, setEditing] = useState(false),
+  const [editing, setEditing] = useState<string>(),
+    [saving, setSaving] = useState(false),
     [error, setError] = useState("");
   const { allDay, startMs, endMs } = slot.timing;
+  const movable = canMove(schedule, slot);
+  const pending = schedule.changes.some(
+    (c) => c.pageId === slot.pageId && c.status === "Pending",
+  );
+  const activeEdit = editing && editing === slot.timing.etag && movable;
   const start = Number(startMs),
     end = Number(endMs);
   const date = new Intl.DateTimeFormat(
@@ -143,47 +135,55 @@ export function CalendarEventSchedule({
         },
   );
   return (
-    <section className="mb-3 space-y-2 text-sm">
+    <section data-event-schedule className="mb-3 space-y-2 text-sm">
       <p className="text-xs text-neutral-500">
         {schedule.accounts.find((c) => c.id === slot.connectionId)?.label}
       </p>
-      {editing && canMove(schedule, slot) ? (
+      {activeEdit ? (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-wrap items-end gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (saving) return;
             const form = new FormData(e.currentTarget);
-            const from = Date.parse(String(form.get("from"))),
-              to = Date.parse(String(form.get("to"))) + (allDay ? dayMs : 0);
-            if (!(to > from)) {
-              setError("End must follow start.");
+            const times = eventTimes(
+              String(form.get("start")),
+              String(form.get("end")),
+              allDay,
+            );
+            if ("error" in times) {
+              setError(times.error);
               return;
             }
+            setSaving(true);
             try {
-              await reschedule(schedule, slot, from, to);
-              setEditing(false);
+              await reschedule(schedule, slot, times.from, times.end);
+              setEditing(undefined);
               setError("");
             } catch {
               setError("Could not save. Check the event and try again.");
+            } finally {
+              setSaving(false);
             }
           }}
         >
-          <input
-            aria-label="Start"
-            required
-            type={allDay ? "date" : "datetime-local"}
-            name="from"
-            defaultValue={inputValue(start, allDay)}
+          <CalendarDateFields
+            start={start}
+            last={allDay ? end - dayMs : end}
+            allDay={allDay}
+            setError={setError}
           />
-          <input
-            aria-label="End"
-            required
-            type={allDay ? "date" : "datetime-local"}
-            name="to"
-            defaultValue={inputValue(allDay ? end - dayMs : end, allDay)}
-          />
-          <button>Save to Google</button>
-          <button type="button" onClick={() => setEditing(false)}>
+          <button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save to Google"}
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setEditing(undefined);
+              setError("");
+            }}
+          >
             Cancel
           </button>
         </form>
@@ -193,15 +193,33 @@ export function CalendarEventSchedule({
             {date.formatRange(start, allDay ? end - dayMs : end)}
             {allDay && " · All day"}
           </span>
-          {canMove(schedule, slot) && (
-            <button className="text-blue-600" onClick={() => setEditing(true)}>
+          {movable && (
+            <button
+              className="text-blue-600"
+              onClick={() => {
+                setError("");
+                setEditing(slot.timing.etag);
+              }}
+            >
               Edit time
             </button>
           )}
         </div>
       )}
+      {editing && editing !== slot.timing.etag && !saving && (
+        <p role="status">
+          This event changed. Check the new time before editing again.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
-      <ChangeStatus schedule={schedule} slot={slot} />
+      {!movable && !pending && schedule.ready && (
+        <p className="text-neutral-600 dark:text-neutral-400">
+          {slot.timing.locked || !slot.timing.etag
+            ? "This event cannot be moved in Pear."
+            : "This calendar is read-only here. Check editing access in Google Calendar settings."}
+        </p>
+      )}
+      {!activeEdit && <ChangeStatus schedule={schedule} slot={slot} />}
     </section>
   );
 }
