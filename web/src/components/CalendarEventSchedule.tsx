@@ -3,11 +3,19 @@ import { useState } from "react";
 import { useReducer, useTable } from "spacetimedb/react";
 import { reducers, tables } from "@/src/module_bindings";
 import { dayMs } from "../lib/calendar/month";
-import { dayKey, localDay, minutes } from "../lib/calendar/schedule";
+import {
+  canEditGoogleCalendar,
+  dayKey,
+  localDay,
+  minutes,
+} from "../lib/calendar/schedule";
 
-import { useCalendarAccounts } from "@/src/hooks/useCalendarSources";
+import {
+  useCalendarAccess,
+  useCalendarAccounts,
+} from "@/src/hooks/useCalendarSources";
 import { useScopedTable } from "@/src/hooks/useScopedTable";
-import type { CalendarSlot, CalendarSource } from "@/src/module_bindings/types";
+import type { CalendarSlot } from "@/src/module_bindings/types";
 
 export function useCalendarSchedule() {
   const { rows: slots, ready: slotsReady } = useScopedTable<CalendarSlot>(
@@ -15,11 +23,7 @@ export function useCalendarSchedule() {
     "SELECT * FROM calendar_slot",
     () => true,
   );
-  const { rows: sources, ready: sourcesReady } = useScopedTable<CalendarSource>(
-    tables.calendar_source,
-    "SELECT * FROM calendar_source",
-    () => true,
-  );
+  const { rows: sources, ready: sourcesReady } = useCalendarAccess();
   const { rows: accounts, ready: accountsReady } = useCalendarAccounts();
   const [changes] = useTable(tables.calendar_change);
   const send = useReducer(reducers.rescheduleGoogleEvent);
@@ -38,8 +42,10 @@ export function canMove(schedule: Schedule, slot: Slot) {
   return (
     !!slot.timing.etag &&
     !slot.timing.locked &&
-    schedule.sources.some((s) => s.id === slot.connectionId && s.writable) &&
-    schedule.accounts.some((a) => a.id === slot.connectionId && a.enabled) &&
+    canEditGoogleCalendar(
+      schedule.accounts.find((a) => a.id === slot.connectionId),
+      schedule.sources,
+    ) &&
     !schedule.changes.some(
       (c) => c.pageId === slot.pageId && c.status === "Pending",
     )
@@ -141,7 +147,7 @@ export function CalendarEventSchedule({
       <p className="text-xs text-neutral-500">
         {schedule.accounts.find((c) => c.id === slot.connectionId)?.label}
       </p>
-      {editing ? (
+      {editing && canMove(schedule, slot) ? (
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={async (e) => {

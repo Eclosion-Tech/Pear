@@ -6,15 +6,17 @@ To see calendars together, open a document and type `/database view` in an empty
 
 Switch between Month, Week, Day, and Agenda using the view selector. Selecting a date opens that day. Times in the grid use the displayed browser time zone. All-day dates retain their calendar dates. Pear imports the previous calendar month, this month and the next twelve months. Opening an event shows the source calendar and schedule in its Pear row. Local notes remain attached when an event moves or disappears from the import window.
 
-Choose **Connect with editing** to request permission to create and update events. Google must also give your account permission to edit the selected calendar. For a calendar already connected by this Pear identity, choose **Re-sync permissions**, sign in to Google, then choose **Apply permissions**. Pear refreshes that connection in place, preserving the database, notes and references from combined views.
+**Connect Google Calendar** requests permission to create and edit events. Editing is on by default wherever Google allows it. To prevent changes from Pear, open **Workspace settings → Google Calendar** and turn on **Read-only** for that calendar. Incoming events still sync. The setting applies only to that calendar in Pear and leaves the Google authorization in place. You can turn it off again without reconnecting.
 
-If a shared calendar shows **Read-only in this session**, open **Manage connection**. When another Pear identity owns the original connection, choose **Connect with editing**, select your calendar, and choose **Import calendar**. The picker shows which calendars will create a new database. To use the new copy in a combined view, replace the old source under **Sources**.
+If Google only allows viewing, **Read-only** stays checked and disabled. If your Google account can edit that calendar but Pear has an older view-only grant, choose **Re-sync permissions**, sign in, then choose **Apply permissions**. Pear keeps the database, notes, read-only setting and references from combined views.
+
+If a shared calendar shows **Read-only in this session**, open **Manage connection**. When another Pear identity owns the original connection, choose **Connect Google Calendar**, select your calendar, and choose **Import calendar**. To use the new copy in a combined view, replace the old source under **Sources**.
 
 A writable source supports **New event**, dragging an occurrence to another date or time, resizing its bottom edge in the hourly grid, or editing the schedule in the row. Click an empty hour to create a timed event. Select **Undo** after Google confirms a move to restore the previous schedule. A recurring event edit applies to that occurrence. Google may notify guests when its schedule changes.
 
 ## Configure a test host
 
-1. Enable the Google Calendar API in the Google Cloud project for your Pear host. For a personal Google test account, configure an External audience in Testing, add the account as a test user, and declare `calendar.calendarlist.readonly`, `calendar.events.readonly`, and `calendar.events` in Google Auth Platform’s Data Access settings. Pear requests event editing only when the account holder enables it.
+1. Enable the Google Calendar API in the Google Cloud project for your Pear host. For a personal Google test account, configure an External audience in Testing, add the account as a test user, and declare `calendar.calendarlist.readonly` and `calendar.events` in Google Auth Platform’s Data Access settings. Existing connections can still use the older `calendar.events.readonly` grant.
 2. Create a **Web application** OAuth client named Pear. Register the redirects for the environments that will use that client.
 
    | Purpose | Authorized redirect URI |

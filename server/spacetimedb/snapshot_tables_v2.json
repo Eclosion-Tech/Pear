@@ -64,6 +64,7 @@
   ],
   "exclude": {
     "calendar_source": "Live Google calendar permissions and metadata.",
+    "calendar_read_only": "Read-only preferences belong to live Google calendar connections.",
     "calendar_slot": "Live Google occurrence metadata.",
     "calendar_occurrence": "Cross-calendar occurrence identity rebuilt during sync.",
     "calendar_draft": "Pending Google event creation, never replay on restore.",

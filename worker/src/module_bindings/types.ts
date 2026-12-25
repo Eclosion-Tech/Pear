@@ -726,6 +726,12 @@ export const CalendarOccurrence = __t.object("CalendarOccurrence", {
 });
 export type CalendarOccurrence = __Infer<typeof CalendarOccurrence>;
 
+export const CalendarReadOnly = __t.object("CalendarReadOnly", {
+  id: __t.u64(),
+  owner: __t.identity(),
+});
+export type CalendarReadOnly = __Infer<typeof CalendarReadOnly>;
+
 export const CalendarSlot = __t.object("CalendarSlot", {
   pageId: __t.u64(),
   connectionId: __t.u64(),

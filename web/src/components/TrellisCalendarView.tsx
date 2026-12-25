@@ -30,6 +30,7 @@ import { dayMs, monthCatalog, monthDocument } from "../lib/calendar/month";
 import { calendarSourceColors } from "../lib/calendar/sourceColors";
 import { effectivePagePermission, pageAccessScope } from "../lib/pageAccess";
 import {
+  canEditGoogleCalendar,
   columns,
   importedInterval,
   groupOccurrences,
@@ -683,10 +684,7 @@ export function TrellisCalendarView({
       )
         return [];
       if (s.account) {
-        return s.account.enabled &&
-          schedule.sources.some(
-            (src) => src.id === s.account!.id && src.writable,
-          )
+        return canEditGoogleCalendar(s.account, schedule.sources)
           ? [
               {
                 kind: "google",

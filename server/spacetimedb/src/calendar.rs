@@ -49,6 +49,18 @@ pub struct GoogleCalendarConnection {
     pub last_sync_at: Option<Timestamp>,
 }
 
+// An opt-out row preserves the existing connection schema and Google grant.
+// Only the owner can see it. A missing row leaves Google's permissions intact.
+#[table(accessor = calendar_read_only, public)]
+pub struct CalendarReadOnly {
+    #[primary_key]
+    pub id: u64,
+    pub owner: Identity,
+}
+#[client_visibility_filter]
+const READ_ONLY_OWNER: Filter =
+    Filter::Sql("SELECT * FROM calendar_read_only WHERE owner = :sender");
+
 #[table(accessor = google_calendar_secret)]
 pub struct GoogleCalendarSecret {
     #[primary_key]
@@ -450,8 +462,48 @@ pub fn set_google_calendar_enabled(
 }
 
 #[reducer]
+pub fn set_google_calendar_read_only(
+    ctx: &ReducerContext,
+    id: u64,
+    read_only: bool,
+) -> Result<(), String> {
+    let c = owned(ctx, id)?;
+    if c.page_id.is_none() {
+        return Err("Select a calendar first".into());
+    }
+    if !read_only {
+        ctx.db.calendar_read_only().id().delete(id);
+        return Ok(());
+    }
+    if ctx.db.calendar_read_only().id().find(id).is_some() {
+        return Ok(());
+    }
+    // Let the worker finish any already accepted edit before promising that
+    // this calendar is read-only. New edits check this flag in the same DB.
+    if ctx
+        .db
+        .calendar_draft()
+        .connection_id()
+        .filter(id)
+        .any(|draft| draft.status == "Pending")
+        || ctx
+            .db
+            .calendar_change()
+            .iter()
+            .any(|change| change.connection_id == id && change.status == "Pending")
+    {
+        return Err("Wait for pending Google Calendar changes to sync first".into());
+    }
+    ctx.db
+        .calendar_read_only()
+        .insert(CalendarReadOnly { id, owner: c.owner });
+    Ok(())
+}
+
+#[reducer]
 pub fn disconnect_google_calendar(ctx: &ReducerContext, id: u64) -> Result<(), String> {
     owned(ctx, id)?;
+    ctx.db.calendar_read_only().id().delete(id);
     ctx.db.calendar_source().id().delete(id);
     for d in ctx.db.calendar_draft().connection_id().filter(id) {
         ctx.db.calendar_draft().key().delete(d.key);
@@ -883,6 +935,7 @@ pub fn reschedule_google_event(
         .ok_or("Event no longer available")?;
     let c = owned(ctx, slot.connection_id)?;
     if !c.enabled
+        || ctx.db.calendar_read_only().id().find(c.id).is_some()
         || slot.timing.locked
         || !ctx
             .db
@@ -1045,6 +1098,7 @@ pub fn create_google_event(
 ) -> Result<(), String> {
     let c = owned(ctx, id)?;
     if !c.enabled
+        || ctx.db.calendar_read_only().id().find(id).is_some()
         || !c.page_id.is_some_and(|p| can_write_page(ctx, p, c.owner))
         || !ctx
             .db

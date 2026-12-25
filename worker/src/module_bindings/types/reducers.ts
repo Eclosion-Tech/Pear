@@ -254,6 +254,7 @@ import SetConversationVisibilityReducer from "../set_conversation_visibility_red
 import SetDefaultViewReducer from "../set_default_view_reducer";
 import SetExtensionEnabledReducer from "../set_extension_enabled_reducer";
 import SetGoogleCalendarEnabledReducer from "../set_google_calendar_enabled_reducer";
+import SetGoogleCalendarReadOnlyReducer from "../set_google_calendar_read_only_reducer";
 import SetMailConnectionEnabledReducer from "../set_mail_connection_enabled_reducer";
 import SetMcpServerApiKeyReducer from "../set_mcp_server_api_key_reducer";
 import SetMessageComponentTreeReducer from "../set_message_component_tree_reducer";
@@ -551,6 +552,7 @@ export type SetConversationVisibilityParams = __Infer<typeof SetConversationVisi
 export type SetDefaultViewParams = __Infer<typeof SetDefaultViewReducer>;
 export type SetExtensionEnabledParams = __Infer<typeof SetExtensionEnabledReducer>;
 export type SetGoogleCalendarEnabledParams = __Infer<typeof SetGoogleCalendarEnabledReducer>;
+export type SetGoogleCalendarReadOnlyParams = __Infer<typeof SetGoogleCalendarReadOnlyReducer>;
 export type SetMailConnectionEnabledParams = __Infer<typeof SetMailConnectionEnabledReducer>;
 export type SetMcpServerApiKeyParams = __Infer<typeof SetMcpServerApiKeyReducer>;
 export type SetMessageComponentTreeParams = __Infer<typeof SetMessageComponentTreeReducer>;

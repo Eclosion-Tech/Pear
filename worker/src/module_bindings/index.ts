@@ -282,6 +282,7 @@ import SetConversationVisibilityReducer from "./set_conversation_visibility_redu
 import SetDefaultViewReducer from "./set_default_view_reducer";
 import SetExtensionEnabledReducer from "./set_extension_enabled_reducer";
 import SetGoogleCalendarEnabledReducer from "./set_google_calendar_enabled_reducer";
+import SetGoogleCalendarReadOnlyReducer from "./set_google_calendar_read_only_reducer";
 import SetMailConnectionEnabledReducer from "./set_mail_connection_enabled_reducer";
 import SetMcpServerApiKeyReducer from "./set_mcp_server_api_key_reducer";
 import SetMessageComponentTreeReducer from "./set_message_component_tree_reducer";
@@ -384,6 +385,7 @@ import BridgeDeviceSummaryRow from "./bridge_device_summary_table";
 import CalendarChangeRow from "./calendar_change_table";
 import CalendarDraftRow from "./calendar_draft_table";
 import CalendarOccurrenceRow from "./calendar_occurrence_table";
+import CalendarReadOnlyRow from "./calendar_read_only_table";
 import CalendarSlotRow from "./calendar_slot_table";
 import CalendarSourceRow from "./calendar_source_table";
 import ComponentNodeRow from "./component_node_table";
@@ -878,6 +880,17 @@ const tablesSchema = __schema({
       { name: 'calendar_occurrence_page_id_key', constraint: 'unique', columns: ['pageId'] },
     ],
   }, CalendarOccurrenceRow),
+  calendar_read_only: __table({
+    name: 'calendar_read_only',
+    indexes: [
+      { name: 'id', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_read_only_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, CalendarReadOnlyRow),
   calendar_slot: __table({
     name: 'calendar_slot',
     indexes: [
@@ -1927,6 +1940,7 @@ const reducersSchema = __reducers(
   __reducerSchema("set_default_view", SetDefaultViewReducer),
   __reducerSchema("set_extension_enabled", SetExtensionEnabledReducer),
   __reducerSchema("set_google_calendar_enabled", SetGoogleCalendarEnabledReducer),
+  __reducerSchema("set_google_calendar_read_only", SetGoogleCalendarReadOnlyReducer),
   __reducerSchema("set_mail_connection_enabled", SetMailConnectionEnabledReducer),
   __reducerSchema("set_mcp_server_api_key", SetMcpServerApiKeyReducer),
   __reducerSchema("set_message_component_tree", SetMessageComponentTreeReducer),

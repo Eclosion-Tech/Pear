@@ -13,7 +13,9 @@ assert(
 const name = `pear-calendar-e2e-${Date.now()}`;
 const url = `${base}/v1/database/${name}`;
 // Deleting even a disposable database can crash the entire SpacetimeDB 2.0.3 host.
-const preview = await fetch(`${base}/v1/database/pear-calendar-preview/identity`);
+const preview = await fetch(
+  `${base}/v1/database/pear-calendar-preview/identity`,
+);
 assert.equal(
   preview.status,
   404,
@@ -249,6 +251,9 @@ try {
   await assert.rejects(
     other.call("select_google_calendar", [c.id, "personal"]),
   );
+  await assert.rejects(
+    owner.call("set_google_calendar_read_only", [c.id, true]),
+  );
   await assert.rejects(owner.sql("SELECT * FROM google_calendar_secret"));
   await owner.call("select_google_calendars", [c.id, ["personal", "test"]]);
   await until(
@@ -352,6 +357,8 @@ try {
     note.id,
     JSON.stringify({ fixtureNote: "Bring the agenda" }),
   ]);
+  // Read-only is a local write restriction. Google updates still arrive.
+  await owner.call("set_google_calendar_read_only", [c.id, true]);
   phase = "delta";
   start();
   await until(
@@ -412,6 +419,16 @@ try {
   const [testCal] = await owner.sql<{ id: number }>(
     "SELECT id FROM google_calendar_connection WHERE calendar_id = 'test'",
   );
+  assert.deepEqual(
+    await owner.sql("SELECT id FROM calendar_read_only"),
+    [{ id: c.id }],
+    "sync preserves read-only on the selected calendar only",
+  );
+  assert.equal((await other.sql("SELECT * FROM calendar_read_only")).length, 0);
+  await owner.call("set_google_calendar_read_only", [c.id, false]);
+  await assert.rejects(
+    other.call("set_google_calendar_read_only", [testCal.id, true]),
+  );
   const key = "0123456789abcdef0123456789abcdef",
     from = Date.parse(month + "-14T13:00:00Z"),
     to = from + 3600000;
@@ -435,6 +452,18 @@ try {
       false,
     ]),
   );
+  await owner.call("set_google_calendar_read_only", [testCal.id, true]);
+  await assert.rejects(
+    owner.call("create_google_event", [
+      testCal.id,
+      key,
+      "Blocked",
+      from,
+      to,
+      false,
+    ]),
+  );
+  await owner.call("set_google_calendar_read_only", [testCal.id, false]);
   await owner.call("create_google_event", [
     testCal.id,
     key,
@@ -456,7 +485,16 @@ try {
   assert.equal((await other.sql("SELECT * FROM calendar_slot")).length, 0);
   const move = [slot.page_id, '"v1"', from + 1800000, to + 1800000];
   await assert.rejects(other.call("reschedule_google_event", move));
+  await owner.call("set_google_calendar_read_only", [testCal.id, true]);
+  await assert.rejects(owner.call("reschedule_google_event", move));
+  await owner.call("set_google_calendar_read_only", [testCal.id, false]);
+  runner?.stop();
   await owner.call("reschedule_google_event", move);
+  await assert.rejects(
+    owner.call("set_google_calendar_read_only", [testCal.id, true]),
+    /pending Google Calendar changes/,
+  );
+  start();
   await until(
     async () =>
       (
@@ -492,7 +530,9 @@ try {
     "saved undo",
   );
   assert.equal(Date.parse(testEvent!.start.dateTime), from);
+  await owner.call("set_google_calendar_read_only", [testCal.id, true]);
   await owner.call("disconnect_google_calendar", [testCal.id]);
+  assert.equal((await owner.sql("SELECT * FROM calendar_read_only")).length, 0);
   await owner.call("set_google_calendar_enabled", [c.id, false]);
   await assert.rejects(
     publisher.call("claim_google_calendar", [c.id, "paused"]),

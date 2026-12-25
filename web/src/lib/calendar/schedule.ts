@@ -1,5 +1,16 @@
 import { dayMs } from "./month";
 
+export function canEditGoogleCalendar(
+  connection: { id: bigint; enabled: boolean; readOnly: boolean } | undefined,
+  sources: readonly { id: bigint; writable: boolean }[],
+) {
+  return (
+    !!connection?.enabled &&
+    !connection.readOnly &&
+    sources.some((source) => source.id === connection.id && source.writable)
+  );
+}
+
 export type CalendarPeriod = "Month" | "Week" | "Day" | "Agenda";
 export const dayKey = (stamp: number) =>
   new Date(stamp).toISOString().slice(0, 10);
