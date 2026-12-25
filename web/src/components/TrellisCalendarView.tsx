@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayMode } from "./DisplayMode";
 import { useParams } from "next/navigation";
 import {
   createContext,
@@ -90,6 +91,7 @@ const stampLabel = (day: number, options: Intl.DateTimeFormatOptions) =>
 const control =
   "rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700";
 const CalendarData = createContext<{
+  touch: boolean;
   days: Map<string, Entry[]>;
   period: CalendarPeriod;
   today: string;
@@ -117,7 +119,8 @@ function Chip({
   return (
     <div className={"relative min-w-0 " + (positioned ? "h-full" : "mt-0.5")}>
       <button
-        draggable={entry.movable}
+        data-calendar-entry={positioned ? "timed" : "inline"}
+        draggable={!data.touch && entry.movable}
         onDragStart={(e) => data.begin({ entry, day, resize: false }, e)}
         onClick={() => data.open(entry.row, entry.copies)}
         aria-label={[
@@ -198,13 +201,14 @@ function Chip({
         {!compact && (
           <>
             {entry.time && (
-              <span className="mr-1 font-medium">{entry.time} </span>
+              <span data-event-time className="mr-1 font-medium">{entry.time} </span>
             )}
             {entry.row.title}
           </>
         )}
       </button>
       {positioned &&
+        !data.touch &&
         entry.movable &&
         entry.slot &&
         (entry.allDay || localDay(entry.end - 1) === day) && (
@@ -271,6 +275,7 @@ function Day({ node }: BlockRendererProps) {
       }
     >
       <button
+        data-calendar-day
         aria-label={"Open " + date}
         onClick={() => data.focus(stamp)}
         className={
@@ -295,11 +300,11 @@ function Day({ node }: BlockRendererProps) {
     </section>
   );
 }
-// A quarter-hour has room for one line of text. Use the same scale for
-// labels, grid lines, events and pointer hit testing.
-const hourHeight = 80;
+// Reserve one tap target per quarter-hour without overlapping adjacent events.
+const hourPixels = (touch: boolean) => touch ? 4 * 44 : 80;
 function HourGrid({ children }: BlockRendererProps) {
   const data = useContext(CalendarData)!;
+  const hourHeight = hourPixels(data.touch);
   const dates = Array.from(
     { length: data.period === "Week" ? 7 : 1 },
     (_, i) => data.first + i * dayMs,
@@ -309,7 +314,7 @@ function HourGrid({ children }: BlockRendererProps) {
       className="grid border-t dark:border-neutral-700"
       style={{
         gridTemplateColumns: `3.75rem repeat(${dates.length}, minmax(0, 1fr))`,
-        minWidth: dates.length === 7 ? 640 : 0,
+        minWidth: dates.length === 7 ? (data.touch ? 816 : 640) : 0,
       }}
     >
       <div
@@ -377,6 +382,7 @@ function HourDay({ node }: BlockRendererProps) {
   const data = useContext(CalendarData)!,
     { date } = JSON.parse(node.props) as { date: string },
     day = Date.parse(date);
+  const hourHeight = hourPixels(data.touch);
   const entries = data.days.get(date) ?? [];
   const layout = columns(
     entries
@@ -533,6 +539,7 @@ export function TrellisCalendarView({
   save: (cfg: CalendarConfig) => Promise<unknown> | void;
   open: (row: PageRow, copies?: CalendarCopy[]) => void;
 }) {
+  const touch = useDisplayMode().mode === "touch";
   const today = localDay(Date.now());
   const [anchor, setAnchor] = useState(today),
     [period, setPeriod] = useState<CalendarPeriod>("Month");
@@ -951,7 +958,7 @@ export function TrellisCalendarView({
     config.calendarTime,
   ]);
   async function drop(day: number, minute?: number) {
-    if (!drag) return;
+    if (!drag || touch) return;
     const { entry, day: from, resize } = drag;
     setDrag(null);
     setMessage("");
@@ -993,7 +1000,7 @@ export function TrellisCalendarView({
     setPeriod("Day");
   };
   return (
-    <div onDragEnd={() => setDrag(null)}>
+    <div data-workspace-calendar onDragEnd={() => setDrag(null)}>
       <header className="flex flex-wrap items-center gap-2 py-3">
         <h3 aria-live="polite" className="mr-auto font-semibold">
           {period === "Week"
@@ -1046,7 +1053,7 @@ export function TrellisCalendarView({
           </span>
         )}
         {(destinations.length > 0 || (creationReady && googleImport)) && (
-          <button className={control} onClick={() => create(anchor, 540)}>
+          <button data-calendar-create className={control} onClick={() => create(anchor, 540)}>
             {destinations.length > 0 &&
             destinations.every((d) => d.kind === "pear")
               ? "New row"
@@ -1211,6 +1218,7 @@ export function TrellisCalendarView({
       )}
       <CalendarData.Provider
         value={{
+          touch,
           create,
           createdRowId,
           days,
@@ -1222,6 +1230,7 @@ export function TrellisCalendarView({
           drop,
           focus,
           begin: (d, e) => {
+            if (touch) { e.preventDefault(); return; }
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("text/plain", String(d.entry.row.id));
             setDrag(d);

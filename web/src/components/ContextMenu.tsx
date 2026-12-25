@@ -54,8 +54,13 @@ export function ContextMenu({ x, y, items, onClose, header, align = "left", anch
   return createPortal(
     <div
       ref={ref}
-      className="fixed z-50 min-w-[160px] py-1 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-xl overflow-hidden"
-      style={{ left: x, top: y, transform: align === "right" ? "translateX(-100%)" : undefined }}
+      className="fixed z-50 min-w-[160px] py-1 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-xl overflow-x-hidden overflow-y-auto"
+      style={{
+        left: x,
+        top: y,
+        maxHeight: header ? `calc(100dvh - ${y + 8}px)` : undefined,
+        transform: align === "right" ? "translateX(-100%)" : undefined,
+      }}
     >
       {header}
       {items.map((item, i) => (

@@ -12,6 +12,14 @@ If a shared calendar shows **Read-only in this session**, open **Manage connecti
 
 A writable source supports **New event**, dragging an occurrence to another date or time, resizing its bottom edge in the hourly grid, or editing the schedule in the row. Click an empty hour to create a timed event. Select **Undo** after Google confirms a move to restore the previous schedule. A recurring event edit applies to that occurrence. Google may notify guests when its schedule changes.
 
+## Using a touchscreen
+
+Open **••• → This device → Touch mode** on any calendar or document. You can also use the gear beside your name or **Settings → Appearance → Display mode**. Standard is the default. The setting applies across workspaces in this browser profile or desktop installation. Switching modes keeps the current calendar view and leaves other devices unchanged.
+
+Tap **New event** to create an appointment or tap an existing event and choose **Edit time**. Use **−1 day** or **+1 day** to move both dates. Timed events also offer **−15 min** and **+15 min**. Check the calendar and times before saving. Tap **Cancel** to discard the draft or **Undo** after Google confirms a move.
+
+Touch mode disables dragging and resizing events to prevent changes while scrolling. Switching modes leaves Google access permissions unchanged.
+
 ## Configure a test host
 
 1. Enable the Google Calendar API in the Google Cloud project for your Pear host. For a personal Google test account, configure an External audience in Testing, add the account as a test user, and declare `calendar.calendarlist.readonly`, `calendar.events.readonly`, and `calendar.events` in Google Auth Platform’s Data Access settings. Pear requests event editing only when the account holder enables it.
