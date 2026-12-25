@@ -31,13 +31,20 @@ export const monthCatalog: Catalog = {
     },
   },
 };
-export function monthDocument(databaseId: string, month: number): UiDocument {
+export function monthDocument(
+  databaseId: string,
+  month: number,
+  rollingStart?: number,
+): UiDocument {
   const first = new Date(month);
   const last = new Date(
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
   );
-  const count = Math.ceil((first.getUTCDay() + last.getUTCDate()) / 7) * 7;
-  const gridStart = month - first.getUTCDay() * dayMs;
+  const count =
+    rollingStart !== undefined
+      ? 35
+      : Math.ceil((first.getUTCDay() + last.getUTCDate()) / 7) * 7;
+  const gridStart = rollingStart ?? month - first.getUTCDay() * dayMs;
   return {
     protocol: "trellis_ui_v1",
     documentId: "pear.calendar:" + databaseId,
@@ -61,7 +68,12 @@ export function monthDocument(databaseId: string, month: number): UiDocument {
           parentId: "month",
           type: "CalendarDay",
           order: i,
-          props: { date, inMonth: d.getUTCMonth() === first.getUTCMonth() },
+          props: {
+            date,
+            inMonth:
+              rollingStart !== undefined ||
+              d.getUTCMonth() === first.getUTCMonth(),
+          },
         };
       }),
     ],

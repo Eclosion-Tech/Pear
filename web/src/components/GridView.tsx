@@ -58,7 +58,7 @@ import {
 } from "@/src/lib/propertyDefaults";
 import { RowDetailModal } from "./RowDetailModal";
 import { DatabaseLayoutPicker, databaseLayout, type DatabaseViewMode } from "./DatabaseLayoutPicker";
-import { TrellisCalendarView, type CalendarCopy, type CalendarConfig } from "./TrellisCalendarView";
+import { TrellisCalendarView, type CalendarCopy, type CalendarConfig, type CalendarPage } from "./TrellisCalendarView";
 import { BoardView } from "./BoardView";
 import {
   PropertyTypePicker,
@@ -233,9 +233,10 @@ interface GridViewProps {
   databaseKey: string;
   scrollPane: HTMLElement | null;
   embedded?: EmbeddedDatabaseView;
+  calendarPage?: CalendarPage & { onActive: (active: boolean) => void };
 }
 
-export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewProps) {
+export function GridView({ page, databaseKey, scrollPane, embedded, calendarPage }: GridViewProps) {
   const router = useRouter();
   const { slug } = useParams<{ slug?: string }>() ?? {};
   const [returnView] = useState(() => {
@@ -645,6 +646,10 @@ export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewPr
   const viewMode = embedded?.layout ?? (combinedCalendar
     ? "calendar"
     : chosenMode ?? databaseLayout(calendarConfig.layout, view?.viewType.tag));
+
+  const fullCalendar = !!calendarPage && viewMode === "calendar";
+  const reportCalendar = calendarPage?.onActive;
+  useLayoutEffect(() => reportCalendar?.(fullCalendar), [reportCalendar, fullCalendar]);
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -1173,12 +1178,7 @@ export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewPr
     setNewPropDefault("");
   }
 
-  return (
-    <div ref={rootRef} data-pear-database-view="" hidden={!embedded && !viewsReady && !view} tabIndex={embedded ? -1 : undefined}
-      className="flex flex-col"
-      onContextMenu={(e) => e.stopPropagation()}
-    >
-      {/* Sticky toolbar: stays pinned while table content scrolls */}
+  const toolbar = (
       <div ref={toolbarRef} hidden={combinedCalendar} className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
       {/* Grid toolbar */}
       <div className="flex flex-wrap items-center gap-1 md:gap-3 px-3 py-1.5 border-b border-neutral-200 dark:border-neutral-800">
@@ -1295,7 +1295,38 @@ export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewPr
           </button>
         </div>
       )}
-      </div>{/* end sticky toolbar */}
+      </div>
+  );
+  const addRow = (
+      <div hidden={combinedCalendar} className="border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
+        <button
+          disabled={adding || !!newRowToFocus || !isActive}
+          onClick={() => void handleAddRow()}
+          className="text-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 transition-colors"
+        >
+          {adding ? "Adding row…" : "+ New row"}
+        </button>
+        {missing && <form className="mt-2 flex flex-wrap items-center gap-2 text-sm"
+          onSubmit={e => { e.preventDefault(); void handleAddRow(missing.group, draftInputs); }}>
+          <label>New row · {missing.name}
+            <FilterValueInput propType={missing.type} propConfig={missing.config}
+              operator={missing.type === "Relation" ? "contains" : "is"}
+              value={draftInputs[String(missing.id ?? "title")] ?? ""}
+              onChange={v => setDraftInputs(previous => ({ ...previous, [String(missing.id ?? "title")]: v }))} />
+          </label>
+          <button type="submit" disabled={adding}>Add row</button>
+          <button type="button" onClick={() => { setMissing(null); setRowError(""); }}>Cancel</button>
+        </form>}
+        {rowError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{rowError}</p>}
+      </div>
+  );
+
+  return (
+    <div ref={rootRef} data-pear-database-view="" hidden={!embedded && !viewsReady && !view} tabIndex={embedded ? -1 : undefined}
+      className={fullCalendar ? "flex h-full min-h-0 flex-col" : "flex flex-col"}
+      onContextMenu={(e) => e.stopPropagation()}
+    >
+      {!fullCalendar && toolbar}
 
       {viewMode === "list" && (
         <ListView
@@ -1310,6 +1341,10 @@ export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewPr
       )}
       {viewMode === "calendar" && (
         <TrellisCalendarView
+          page={calendarPage}
+          databaseKey={calendarPage && databaseKey}
+          databaseTools={fullCalendar && !combinedCalendar ? <>{toolbar}{addRow}</> : undefined}
+          filtersActive={activeFilters.length > 0 || activeSort.length > 0}
           pageId={page.id}
           rows={sortedRows}
           properties={properties}
@@ -1585,27 +1620,7 @@ export function GridView({ page, databaseKey, scrollPane, embedded }: GridViewPr
         </table>
       </div>
 
-      <div hidden={combinedCalendar} className="border-t border-neutral-200 dark:border-neutral-800 px-3 py-2">
-        <button
-          disabled={adding || !!newRowToFocus || !isActive}
-          onClick={() => void handleAddRow()}
-          className="text-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 transition-colors"
-        >
-          {adding ? "Adding row…" : "+ New row"}
-        </button>
-        {missing && <form className="mt-2 flex flex-wrap items-center gap-2 text-sm"
-          onSubmit={e => { e.preventDefault(); void handleAddRow(missing.group, draftInputs); }}>
-          <label>New row · {missing.name}
-            <FilterValueInput propType={missing.type} propConfig={missing.config}
-              operator={missing.type === "Relation" ? "contains" : "is"}
-              value={draftInputs[String(missing.id ?? "title")] ?? ""}
-              onChange={v => setDraftInputs(previous => ({ ...previous, [String(missing.id ?? "title")]: v }))} />
-          </label>
-          <button type="submit" disabled={adding}>Add row</button>
-          <button type="button" onClick={() => { setMissing(null); setRowError(""); }}>Cancel</button>
-        </form>}
-        {rowError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{rowError}</p>}
-      </div>
+      {!fullCalendar && addRow}
 
       {selectedRow && (
         <RowDetailModal

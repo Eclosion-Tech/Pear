@@ -8,6 +8,7 @@ import { DisplaySwitch, TouchModeSwitch } from "./DisplayMode";
 
 interface PageMoreMenuProps {
   items: ContextMenuItem[];
+  children?: React.ReactNode;
   fullWidth?: boolean;
   onToggleFullWidth?: () => void;
   compositionLayout?: {
@@ -21,7 +22,7 @@ interface PageMoreMenuProps {
  * Used in page title bars as an explicit replacement for full-page right-click
  * traps — intentional click, never an accidental gesture.
  */
-export function PageMoreMenu({ items, compositionLayout, fullWidth, onToggleFullWidth }: PageMoreMenuProps) {
+export function PageMoreMenu({ items, compositionLayout, fullWidth, onToggleFullWidth, children }: PageMoreMenuProps) {
   const btnRef = useRef<HTMLButtonElement>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const focusOnOpen = useRef(false);
@@ -65,6 +66,7 @@ export function PageMoreMenu({ items, compositionLayout, fullWidth, onToggleFull
           onClose={closeMenu}
           header={
             <>
+              {children}
               {compositionLayout && (
                 <div className="mb-1 border-b border-neutral-200 pb-1 pt-2 dark:border-neutral-700">
                   <div className="px-3">

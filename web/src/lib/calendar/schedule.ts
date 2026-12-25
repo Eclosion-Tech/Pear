@@ -1,6 +1,6 @@
 import { dayMs } from "./month";
 
-export type CalendarPeriod = "Month" | "Week" | "Day" | "Agenda";
+export type CalendarPeriod = "Month" | "Rolling" | "Week" | "Day" | "Agenda";
 export const dayKey = (stamp: number) =>
   new Date(stamp).toISOString().slice(0, 10);
 export function localDay(ms: number) {
@@ -45,8 +45,11 @@ export function shiftDays(ms: number, days: number, allDay: boolean) {
 export function range(anchor: number, period: CalendarPeriod) {
   const d = new Date(anchor);
   if (period === "Day") return { first: anchor, count: 1 };
-  if (period === "Week")
-    return { first: anchor - d.getUTCDay() * dayMs, count: 7 };
+  if (period === "Week" || period === "Rolling")
+    return {
+      first: anchor - d.getUTCDay() * dayMs,
+      count: period === "Rolling" ? 35 : 7,
+    };
   const month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
   const count = new Date(
     Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
@@ -64,8 +67,8 @@ export function step(
   period: CalendarPeriod,
   direction: number,
 ) {
-  if (period === "Day" || period === "Week")
-    return anchor + dayMs * direction * (period === "Week" ? 7 : 1);
+  if (period === "Day" || period === "Week" || period === "Rolling")
+    return anchor + dayMs * direction * (period === "Day" ? 1 : 7);
   const d = new Date(anchor);
   const last = new Date(
     Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + direction + 1, 0),
