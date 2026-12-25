@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useReducer } from "spacetimedb/react";
+import { TouchModeSwitch } from "./DisplayMode";
 import { useAuth } from "react-oidc-context";
 import { reducers } from "@/src/module_bindings";
 import { clearSavedToken, clearIdbCache } from "@/src/lib/spacetime";
@@ -97,7 +98,7 @@ export function SettingsPopover() {
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
 
           {/* Popover */}
-          <div className="absolute bottom-full left-0 mb-1 z-50 w-56 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-lg py-1 overflow-hidden">
+          <div className="absolute bottom-full right-0 mb-1 z-50 max-h-[80dvh] w-52 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-lg py-1 overflow-y-auto">
             <div className="px-3 py-1.5">
               <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Settings</p>
             </div>
@@ -113,6 +114,7 @@ export function SettingsPopover() {
               </svg>
               Open settings
             </button>
+            <TouchModeSwitch />
 
             <div className="border-t border-neutral-100 dark:border-neutral-800 my-1" />
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDisplayMode } from "./DisplayMode";
 import { createPortal } from "react-dom";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
 import { PageListenButton, PageReadAloud } from "./PageReadAloud";
@@ -31,6 +32,7 @@ interface RowDetailModalProps {
 }
 
 export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, onChooseCopy, focusTitleOnOpen }: RowDetailModalProps) {
+  const { mode } = useDisplayMode();
   const { idbNamespace } = useWorkspace();
   const [layout, onLayoutChange] = usePageCompositionLayout(idbNamespace, page.id);
   const [readerPage, setReaderPage] = useState<bigint | null>(null);
@@ -76,6 +78,8 @@ export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, on
 
   return createPortal(
     <div
+      data-pear-display={mode}
+      data-row-dialog
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
@@ -92,7 +96,7 @@ export function RowDetailModal({ page, parentPage, onClose, onExpand, copies, on
             {copies.map(c=><option value={String(c.row.id)} key={String(c.row.id)}>{c.label}</option>)}
           </select></label>}
         {/* Title bar */}
-        <div className="flex items-center flex-wrap gap-1 px-3 pt-2 pb-2 md:flex-nowrap md:gap-3 md:px-6 md:pt-5 md:pb-3 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-11 max-md:[&>button]:grid max-md:[&>button]:place-items-center border-b border-neutral-200 dark:border-neutral-800">
+        <div data-row-actions className="flex items-center flex-wrap gap-1 px-3 pt-2 pb-2 md:flex-nowrap md:gap-3 md:px-6 md:pt-5 md:pb-3 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-11 max-md:[&>button]:grid max-md:[&>button]:place-items-center border-b border-neutral-200 dark:border-neutral-800">
           <input
             className="w-full min-w-0 md:flex-1 bg-transparent text-xl font-semibold text-neutral-900 dark:text-white outline-none placeholder:text-neutral-400 dark:placeholder:text-neutral-600"
             aria-label="Row name"

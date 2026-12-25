@@ -70,7 +70,7 @@ export const settingsSections = [
     id: "appearance",
     name: "Appearance",
     group: "Personal",
-    terms: "theme dark mode light mode",
+    terms: "theme dark mode light mode display mode touch mode touchscreen standard",
   },
   { id: "about", name: "About Pear", group: "", terms: "about" },
 ] as const;

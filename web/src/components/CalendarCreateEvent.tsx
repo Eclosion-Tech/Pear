@@ -6,7 +6,9 @@ import { reducers, type DbConnection } from "@/src/module_bindings";
 import { createDocumentRow } from "@/src/lib/createDocumentRow";
 import { dayMs } from "../lib/calendar/month";
 import { googleEventDraftUrl, localInstant } from "../lib/calendar/schedule";
-import { inputValue } from "./CalendarEventSchedule";
+import { eventTimes } from "../lib/calendar/eventTimes";
+import { CalendarDateFields } from "./CalendarDateFields";
+import { useDisplayMode } from "./DisplayMode";
 
 export type CalendarDestination = { pageId: bigint; label: string } & (
   | { kind: "google"; connectionId: bigint }
@@ -34,6 +36,7 @@ export function CalendarCreateEvent({
   onSubmitted: (key: string) => void;
   onRowCreated: (rowId: bigint) => void;
 }) {
+  const { mode } = useDisplayMode();
   const create = useReducer(reducers.createGoogleEvent);
   const { getConnection } = useSpacetimeDB();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -59,6 +62,8 @@ export function CalendarCreateEvent({
   return createPortal(
     <dialog
       ref={dialog}
+      data-pear-display={mode}
+      data-event-dialog
       aria-label={local ? "New row" : "New event"}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[min(26rem,calc(100%_-_2rem))] overflow-auto rounded-lg border border-neutral-200 bg-white p-5 text-neutral-900 shadow-xl backdrop:bg-black/45 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
       onCancel={(e) => {
@@ -70,7 +75,7 @@ export function CalendarCreateEvent({
         <div className="grid gap-3 text-sm">
           <h2 className="text-base font-semibold">Add to calendar</h2>
           <p role="status">{unavailable}</p>
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <button type="button" onClick={onClose}>
               Close
             </button>
@@ -98,13 +103,21 @@ export function CalendarCreateEvent({
             if (pending.current || !target) return;
             const form = new FormData(e.currentTarget);
             const title = String(form.get("title") ?? "").trim();
-            const from = Date.parse(String(form.get("start")));
-            const until = hasEnd ? Date.parse(String(form.get("end"))) : from;
-            const end = until + (allDay ? dayMs : 0);
-            if (!title || !Number.isFinite(from) || !(end > from)) {
-              setError(!title ? "Enter a title." : "End must follow start.");
+            const startValue = String(form.get("start"));
+            const times = eventTimes(
+              startValue,
+              hasEnd ? String(form.get("end")) : startValue,
+              allDay,
+            );
+            if (!title) {
+              setError("Enter a title.");
               return;
             }
+            if ("error" in times) {
+              setError(times.error);
+              return;
+            }
+            const { from, end } = times;
             pending.current = true;
             setBusy(true);
             setError("");
@@ -124,7 +137,7 @@ export function CalendarCreateEvent({
                 if (!connection) throw Error("Reconnect to add a row.");
                 const values = [{ propertyDefinitionId: target.startField, value: { tag: "Date" as const, value: BigInt(from) } }];
                 if (target.endField !== undefined && target.endField !== target.startField) {
-                  values.push({ propertyDefinitionId: target.endField, value: { tag: "Date", value: BigInt(until) } });
+                  values.push({ propertyDefinitionId: target.endField, value: { tag: "Date", value: BigInt(end - dayMs) } });
                 }
                 const row = await createDocumentRow(connection, target.pageId, title, values);
                 onRowCreated(row.id);
@@ -183,33 +196,15 @@ export function CalendarCreateEvent({
                 All day
               </label>
             )}
-            <label className="grid gap-1">
-              {hasEnd ? "Start" : "Date"}
-              <input
-                key={"start" + allDay}
-                required
-                name="start"
-                type={allDay ? "date" : "datetime-local"}
-                defaultValue={inputValue(start, allDay)}
-              />
-            </label>
-            {hasEnd && (
-              <label className="grid gap-1">
-                End
-                <input
-                  key={"end" + allDay}
-                  required
-                  name="end"
-                  type={allDay ? "date" : "datetime-local"}
-                  defaultValue={inputValue(
-                    allDay ? start : start + 3600000,
-                    allDay,
-                  )}
-                />
-              </label>
-            )}
+            <CalendarDateFields
+              key={String(allDay)}
+              allDay={allDay}
+              start={start}
+              last={hasEnd ? (allDay ? start : start + 3_600_000) : undefined}
+              setError={setError}
+            />
             {error && <p role="alert">{error}</p>}
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <button type="button" onClick={onClose}>
                 Cancel
               </button>
@@ -217,7 +212,7 @@ export function CalendarCreateEvent({
                 disabled={!target}
                 className="rounded bg-blue-600 px-3 py-1.5 text-white"
               >
-                {local ? "Create row" : "Create in Google"}
+                {busy ? "Saving…" : local ? "Create row" : "Create in Google"}
               </button>
             </div>
           </fieldset>
