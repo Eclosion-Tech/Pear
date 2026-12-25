@@ -81,11 +81,6 @@
   border-radius: 0.6rem;
 }
 
-[data-pear-display="touch"] [data-workspace-calendar] [data-calendar-day] {
-  height: 44px;
-  font-weight: 600;
-}
-
 [data-pear-display="touch"] [data-workspace-calendar] [data-calendar-entry] {
   line-height: 1.25;
   border-radius: 0.5rem;

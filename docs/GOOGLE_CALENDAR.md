@@ -12,9 +12,19 @@ If a shared calendar shows **Read-only in this session**, open **Manage connecti
 
 A writable source supports **New event**, dragging an occurrence to another date or time, resizing its bottom edge in the hourly grid, or editing the schedule in the row. Click an empty hour to create a timed event. Select **Undo** after Google confirms a move to restore the previous schedule. A recurring event edit applies to that occurrence. Google may notify guests when its schedule changes.
 
+## Choosing a calendar view
+
+On a full calendar page, use the view picker beside **Today**. Pear remembers your choice for that calendar on this device. **Month** shows a calendar month. **Month · This week first** starts with the current Sunday through Saturday and shows four more weeks. The arrows move one week at a time. **Today** returns to the current week and resumes following the date.
+
+**Week** and **Day** open near the current local time. The red line moves with the clock. Scroll to browse a different time, then press **Today** to return. **Agenda** opens at the first day with events on or after today when available.
+
+Use **••• → Calendar options** for filters, sorting, layout and calendar sources where available. Select the page title for page settings. **New from page template** is under **•••**.
+
 ## Using a touchscreen
 
 Open **••• → This device → Touch mode** on any calendar or document. You can also use the gear beside your name or **Settings → Appearance → Display mode**. Standard is the default. The setting applies across workspaces in this browser profile or desktop installation. Switching modes keeps the current calendar view and leaves other devices unchanged.
+
+In either month view, tap a date to see all its events, including those behind **+ more**. Select an event from the list to open it.
 
 Tap **New event** to create an appointment or tap an existing event and choose **Edit time**. Use **−1 day** or **+1 day** to move both dates. Timed events also offer **−15 min** and **+15 min**. Check the calendar and times before saving. Tap **Cancel** to discard the draft or **Undo** after Google confirms a move.
 

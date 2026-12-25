@@ -413,3 +413,129 @@ it.each([true, false])(
     }
   },
 );
+
+function calendarPage() {
+  const open = vi.fn();
+  act(() =>
+    root.render(
+      h(
+        DisplayModeProvider,
+        null,
+        h(TrellisCalendarView, {
+          pageId: 1n,
+          databaseKey: "family",
+          page: {
+            title: "Family",
+            settings: h("div", null, "Page controls"),
+            template: null,
+            menuItems: [],
+          },
+          databaseTools: h("div", null, "Filter and sort"),
+          rows: [{ id: 2n, parentId: 1n, title: "Garden" } as PageRow],
+          properties: [],
+          values: new Map(),
+          config: { calendarTime: "1" },
+          save: vi.fn(),
+          open,
+        }),
+      ),
+    ),
+  );
+  const view = host.querySelector<HTMLSelectElement>(
+    '[aria-label="Calendar view"]',
+  )!;
+  const choose = (period: string) =>
+    act(() => {
+      view.value = period;
+      view.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const first = () =>
+    host.querySelector("[data-month-date]")?.getAttribute("aria-label");
+  return { view, choose, first, open };
+}
+
+it("rolls the top week at local midnight and restores the preferred view after inspecting a date", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59, 55));
+    localStorage.setItem("pear:display-mode", "touch");
+    const { choose, first, view } = calendarPage();
+    choose("Rolling");
+    expect(first()).toContain("2026-12-20");
+    expect(host.querySelectorAll("[data-month-date]")).toHaveLength(35);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(first()).toContain("2026-12-27");
+    act(() =>
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Next week"]')!
+        .click(),
+    );
+    expect(first()).toContain("2027-01-03");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(first()).toContain("2027-01-03");
+    click("Today");
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[aria-current="date"]')!.click(),
+    );
+    expect(host.querySelector("dialog")?.textContent).toContain("Garden");
+    click("Open day");
+    expect(view.value).toBe("Day");
+    act(() => root.render(null));
+    const restored = calendarPage();
+    expect(restored.view.value).toBe("Rolling");
+    expect(restored.first()).toContain("2026-12-27");
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[aria-current="date"]')!.click(),
+    );
+    act(() =>
+      [...host.querySelectorAll<HTMLButtonElement>("dialog button")]
+        .find((b) => b.textContent?.includes("Garden"))!
+        .click(),
+    );
+    expect(restored.open).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["Week", "Day"])(
+  "keeps the local clock visible in %s without taking over manual scrolling",
+  (period) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 11, 25, 13, 30));
+      const { choose } = calendarPage();
+      choose(period);
+      const pane = host.querySelector<HTMLElement>("[data-calendar-hours]")!;
+      Object.defineProperty(pane, "clientHeight", { value: 600 });
+      click("Today");
+      expect(pane.scrollTop).toBe(880);
+      const clock = () => host.querySelector("time")!.dateTime;
+      const initial = clock();
+      act(() => {
+        vi.advanceTimersByTime(60000);
+      });
+      expect(clock()).not.toBe(initial);
+      expect(pane.scrollTop).toBe(880);
+      vi.setSystemTime(new Date(2026, 11, 25, 18, 30));
+      act(() => {
+        window.dispatchEvent(new Event("pageshow"));
+      });
+      expect(pane.scrollTop).toBe(1280);
+      pane.scrollTop = 100;
+      act(() => {
+        vi.advanceTimersByTime(60000);
+      });
+      expect(pane.scrollTop).toBe(100);
+      click("Today");
+      expect(pane.scrollTop).toBeGreaterThan(1280);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

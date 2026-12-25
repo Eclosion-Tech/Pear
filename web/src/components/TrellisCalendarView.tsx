@@ -1,10 +1,24 @@
 "use client";
+import { PageMoreMenu } from "./PageMoreMenu";
+import type { ContextMenuItem } from "./ContextMenu";
+import {
+  hourPixels,
+  monthCapacity,
+  monthPreviews,
+  periods,
+  timeScrollOffset,
+  useCalendarView,
+} from "../lib/calendar/viewport";
+import "./calendar-viewport.css";
 import { useDisplayMode } from "./DisplayMode";
 import { useParams } from "next/navigation";
 import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
   useMemo,
   useState,
   type DragEvent,
@@ -80,7 +94,12 @@ type Entry = {
   time: string;
 };
 type Drag = { entry: Entry; day: number; resize: boolean };
-const periodNames: CalendarPeriod[] = ["Month", "Week", "Day", "Agenda"];
+export type CalendarPage = {
+  title: string;
+  settings: ReactNode;
+  template: ReactNode;
+  menuItems: ContextMenuItem[];
+};
 const shortTime = (ms: number) =>
   new Date(ms).toLocaleTimeString(undefined, {
     hour: "numeric",
@@ -92,6 +111,12 @@ const control =
   "rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700";
 const CalendarData = createContext<{
   touch: boolean;
+  fullPage: boolean;
+  now: number;
+  jump: number;
+  count: number;
+  showAgenda: (day: number) => void;
+  newLabel: string;
   days: Map<string, Entry[]>;
   period: CalendarPeriod;
   today: string;
@@ -201,7 +226,9 @@ function Chip({
         {!compact && (
           <>
             {entry.time && (
-              <span data-event-time className="mr-1 font-medium">{entry.time} </span>
+              <span data-event-time className="mr-1 font-medium">
+                {entry.time}{" "}
+              </span>
             )}
             {entry.row.title}
           </>
@@ -227,8 +254,29 @@ function Chip({
   );
 }
 function Month({ children }: BlockRendererProps) {
+  const { count, touch, fullPage } = useContext(CalendarData)!;
+  const grid = useRef<HTMLDivElement>(null);
+  const [capacity, setCapacity] = useState(3);
+  const weeks = count / 7;
+  useLayoutEffect(() => {
+    const element = grid.current!;
+    if (!fullPage) return;
+    const measure = () => {
+      if (element.clientHeight)
+        setCapacity(monthCapacity(element.clientHeight, weeks, touch));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [weeks, fullPage, touch]);
   return (
-    <div className="grid grid-cols-7 border-l border-t dark:border-neutral-700">
+    <div
+      ref={grid}
+      data-month-grid
+      className="grid grid-cols-7 border-l border-t dark:border-neutral-700"
+      style={{ gridTemplateRows: `33px repeat(${weeks}, minmax(48px, 1fr))` }}
+    >
       {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
         <div
           key={d}
@@ -237,29 +285,42 @@ function Month({ children }: BlockRendererProps) {
           {d}
         </div>
       ))}
-      {children}
+      <Capacity.Provider value={capacity}>{children}</Capacity.Provider>
     </div>
   );
 }
+const Capacity = createContext(3);
+
 function Day({ node }: BlockRendererProps) {
   const { date, inMonth } = JSON.parse(node.props) as {
     date: string;
     inMonth: boolean;
   };
-  const data = useContext(CalendarData)!,
-    entries = data.days.get(date) ?? [],
-    stamp = Date.parse(date);
-  const [expanded, setExpanded] = useState(false);
-  const revealCreated =
-    data.createdRowId !== undefined &&
-    entries.slice(3).some((entry) => entry.row.id === data.createdRowId);
-  useEffect(() => {
-    if (revealCreated) setExpanded(true);
-  }, [revealCreated, data.createdRowId]);
+  const data = useContext(CalendarData)!;
+  const capacity = useContext(Capacity);
+  const entries = data.days.get(date) ?? [];
+  const stamp = Date.parse(date);
+  const today = date === data.today;
+  const visible = monthPreviews(
+    entries,
+    capacity,
+    today ? data.now : undefined,
+  );
+  const created = entries.find((e) => e.row.id === data.createdRowId);
+  if (created && visible.length && !visible.includes(created))
+    visible[visible.length - 1] = created;
+  const more = entries.length - visible.length;
+  const day = new Date(stamp).getUTCDate();
+  const label =
+    day === 1 || stamp === data.first
+      ? stampLabel(stamp, { month: "short", day: "numeric" })
+      : day;
   return (
     <section
+      data-month-cell
+      data-today={today || undefined}
       onClick={(e) => {
-        if (e.target === e.currentTarget) data.create?.(stamp);
+        if (e.target === e.currentTarget) data.showAgenda(stamp);
       }}
       onDragOver={(e) => {
         if (data.drag) e.preventDefault();
@@ -269,39 +330,144 @@ function Day({ node }: BlockRendererProps) {
         data.drop(stamp);
       }}
       aria-label={stampLabel(stamp, { dateStyle: "full" })}
-      className={
-        "min-h-24 min-w-0 border-b border-r p-1 dark:border-neutral-700 md:min-h-28 " +
-        (inMonth ? "" : "bg-neutral-50 dark:bg-neutral-900")
-      }
+      className={`min-w-0 border-b border-r p-1 dark:border-neutral-700 ${inMonth ? "" : "bg-neutral-50 dark:bg-neutral-900"}`}
     >
       <button
-        data-calendar-day
-        aria-label={"Open " + date}
-        onClick={() => data.focus(stamp)}
-        className={
-          "h-6 min-w-6 rounded-full text-xs " +
-          (date === data.today ? "bg-blue-600 text-white" : "text-neutral-500")
-        }
+        data-month-date
+        aria-label={`Open ${date}, ${entries.length} ${entries.length === 1 ? "event" : "events"}`}
+        aria-current={today ? "date" : undefined}
+        onClick={() => data.showAgenda(stamp)}
       >
-        {Number(date.slice(-2))}
+        <span className="flex w-full items-center justify-between gap-0 md:gap-1">
+          <span
+            className={`truncate rounded-full px-1 md:px-1.5 ${today ? "bg-blue-600 text-white" : "text-neutral-500 dark:text-neutral-400"}`}
+          >
+            {label}
+          </span>
+          {more > 0 && (
+            <span className="truncate text-xs text-blue-600 dark:text-blue-400">
+              +{more}
+              <span className="hidden md:inline"> more</span>
+            </span>
+          )}
+        </span>
+        {data.touch &&
+          visible.map((entry) => (
+            <span
+              key={String(entry.row.id)}
+              data-month-preview
+              style={{
+                backgroundColor: entry.color + "27",
+                borderInlineStartColor: entry.color,
+              }}
+            >
+              {entry.time && (
+                <span className="mr-1 text-sm font-medium">{entry.time}</span>
+              )}
+              {entry.row.title}
+            </span>
+          ))}
       </button>
-      {(expanded ? entries : entries.slice(0, 3)).map((entry) => (
-        <Chip key={String(entry.row.id)} entry={entry} day={stamp} />
-      ))}
-      {entries.length > 3 && (
-        <button
-          className="text-xs text-blue-600"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? "Show less" : "+" + (entries.length - 3) + " more"}
-        </button>
-      )}
+      {!data.touch &&
+        visible.map((entry) => (
+          <Chip key={String(entry.row.id)} entry={entry} day={stamp} />
+        ))}
     </section>
   );
 }
-// Reserve one tap target per quarter-hour without overlapping adjacent events.
-const hourPixels = (touch: boolean) => touch ? 4 * 44 : 80;
+
+function DayAgenda({ day, close }: { day: number; close: () => void }) {
+  const data = useContext(CalendarData)!;
+  const entries = data.days.get(dayKey(day)) ?? [];
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const label = stampLabel(day, { dateStyle: "full" });
+  return (
+    <dialog
+      ref={ref}
+      aria-label={label}
+      className="fixed inset-0 m-auto max-h-[85dvh] w-[min(32rem,95vw)] overflow-auto rounded-xl border border-neutral-200 bg-white p-4 text-neutral-900 shadow-xl backdrop:bg-black/45 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (
+            event.clientX < bounds.left ||
+            event.clientX > bounds.right ||
+            event.clientY < bounds.top ||
+            event.clientY > bounds.bottom
+          )
+            close();
+        }
+      }}
+    >
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 className="font-semibold">{label}</h3>
+        <button className={control} onClick={close}>
+          Close
+        </button>
+      </div>
+      {entries.length === 0 && (
+        <p className="py-3 text-sm">No events on this day.</p>
+      )}
+      {entries.map((entry) => (
+        <button
+          key={String(entry.row.id)}
+          className="mb-2 flex min-h-11 w-full items-center gap-3 rounded-lg border-l-4 px-3 py-2 text-left text-sm"
+          style={{
+            backgroundColor: entry.color + "27",
+            borderInlineStartColor: entry.color,
+          }}
+          onClick={() => {
+            close();
+            data.open(entry.row, entry.copies);
+          }}
+        >
+          <span className="shrink-0 tabular-nums">
+            {entry.time || "All day"}
+          </span>
+          <span className="min-w-0 break-words">
+            {entry.row.title}
+            {entry.copies && (
+              <small className="block">{entry.copies.length} calendars</small>
+            )}
+          </span>
+        </button>
+      ))}
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button
+          className={control}
+          onClick={() => {
+            close();
+            data.focus(day);
+          }}
+        >
+          Open day
+        </button>
+        {data.create && (
+          <button
+            className={control}
+            data-calendar-create
+            onClick={() => {
+              close();
+              data.create?.(day, 540);
+            }}
+          >
+            {data.newLabel}
+          </button>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
 function HourGrid({ children }: BlockRendererProps) {
   const data = useContext(CalendarData)!;
   const hourHeight = hourPixels(data.touch);
@@ -309,72 +475,130 @@ function HourGrid({ children }: BlockRendererProps) {
     { length: data.period === "Week" ? 7 : 1 },
     (_, i) => data.first + i * dayMs,
   );
+  const hasAllDay =
+    dates.some((day) => data.days.get(dayKey(day))?.some((e) => e.allDay)) ||
+    !!data.drag?.entry.allDay;
+  const scroller = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLDivElement>(null);
+  const todayColumn = dates.findIndex((day) => dayKey(day) === data.today);
+
+  // Remember where we placed the timeline so a refresh or a minute tick
+  // can't pull someone away from a time they scrolled to.
+  const automaticTop = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const pane = scroller.current!;
+    const header = heading.current!;
+    const position = () => {
+      const visible = pane.clientHeight - header.offsetHeight;
+      if (visible <= 0) return false;
+      pane.scrollTop =
+        todayColumn >= 0
+          ? timeScrollOffset(Date.now(), hourHeight, visible)
+          : 8 * hourHeight;
+      automaticTop.current = pane.scrollTop;
+      if (todayColumn >= 0 && pane.scrollWidth > pane.clientWidth) {
+        const cell = header.children[todayColumn + 1] as HTMLElement;
+        pane.scrollLeft =
+          cell.offsetLeft + (cell.offsetWidth - pane.clientWidth) / 2;
+      }
+      return true;
+    };
+    if (position()) return;
+    const observer = new ResizeObserver(() => {
+      if (position()) observer.disconnect();
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [data.first, data.period, data.jump, todayColumn, hourHeight]);
+
+  useLayoutEffect(() => {
+    const pane = scroller.current!;
+    if (todayColumn < 0 || pane.scrollTop !== automaticTop.current) return;
+    const visible = pane.clientHeight - heading.current!.offsetHeight;
+    const y = (minutes(data.now) * hourHeight) / 60 - pane.scrollTop;
+    if (visible > 0 && (y < 0 || y > visible - 12)) {
+      pane.scrollTop = timeScrollOffset(data.now, hourHeight, visible);
+      automaticTop.current = pane.scrollTop;
+    }
+  }, [data.now, todayColumn, hourHeight]);
+
   return (
-    <div
-      className="grid border-t dark:border-neutral-700"
-      style={{
-        gridTemplateColumns: `3.75rem repeat(${dates.length}, minmax(0, 1fr))`,
-        minWidth: dates.length === 7 ? (data.touch ? 816 : 640) : 0,
-      }}
-    >
+    <div ref={scroller} data-calendar-hours>
       <div
-        className="sticky z-[3] col-span-full grid grid-cols-subgrid bg-white dark:bg-neutral-950"
-        style={{ top: "var(--pear-database-toolbar-height, 0px)" }}
+        className="grid border-t dark:border-neutral-700"
+        style={{
+          gridTemplateColumns: `3.75rem repeat(${dates.length}, minmax(0, 1fr))`,
+          minWidth: dates.length === 7 ? (data.touch ? 816 : 640) : 0,
+        }}
       >
-        <div aria-hidden="true" />
-        {dates.map((day) => (
-          <button
-            key={day}
-            onClick={() => data.focus(day)}
-            className={
-              "border-l p-2 text-sm dark:border-neutral-700 " +
-              (dayKey(day) === data.today ? "font-bold text-blue-500" : "")
-            }
-          >
-            {stampLabel(day, {
-              weekday: "short",
-              month: "short",
-              day: "numeric",
-            })}
-          </button>
-        ))}
-        <div className="border-y px-1 py-2 text-right text-xs text-neutral-500 dark:border-neutral-700">
-          All day
-        </div>
-        {dates.map((day) => (
-          <div
-            key={day}
-            role="group"
-            aria-label={`All-day events for ${dayKey(day)}`}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) data.create?.(day);
-            }}
-            onDragOver={(e) => {
-              if (data.drag?.entry.allDay) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (data.drag?.entry.allDay) data.drop(day);
-            }}
-            className="min-h-9 max-h-[25dvh] overflow-y-auto border-y border-l p-1 dark:border-neutral-700"
-          >
-            {data.days
-              .get(dayKey(day))
-              ?.filter((e) => e.allDay)
-              .map((entry) => (
-                <Chip key={String(entry.row.id)} entry={entry} day={day} />
+        <div
+          className="sticky z-[3] col-span-full grid grid-cols-subgrid bg-white dark:bg-neutral-950"
+          ref={heading}
+          style={{ top: 0 }}
+        >
+          <div aria-hidden="true" />
+          {dates.map((day) => (
+            <button
+              key={day}
+              onClick={() => data.focus(day)}
+              className={
+                "border-l p-2 text-sm dark:border-neutral-700 " +
+                (dayKey(day) === data.today ? "font-bold text-blue-500" : "")
+              }
+            >
+              {stampLabel(day, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              })}
+            </button>
+          ))}
+          {hasAllDay && (
+            <>
+              <div className="border-y px-1 py-2 text-right text-xs text-neutral-500 dark:border-neutral-700">
+                All day
+              </div>
+              {dates.map((day) => (
+                <div
+                  key={day}
+                  role="group"
+                  aria-label={`All-day events for ${dayKey(day)}`}
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) data.create?.(day);
+                  }}
+                  onDragOver={(e) => {
+                    if (data.drag?.entry.allDay) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (data.drag?.entry.allDay) data.drop(day);
+                  }}
+                  className="min-h-9 max-h-[25dvh] overflow-y-auto border-y border-l p-1 dark:border-neutral-700"
+                >
+                  {data.days
+                    .get(dayKey(day))
+                    ?.filter((e) => e.allDay)
+                    .map((entry) => (
+                      <Chip
+                        key={String(entry.row.id)}
+                        entry={entry}
+                        day={day}
+                      />
+                    ))}
+                </div>
               ))}
-          </div>
-        ))}
+            </>
+          )}
+        </div>
+        <div className="relative text-right text-xs text-neutral-500">
+          {Array.from({ length: 24 }, (_, h) => (
+            <div key={h} className="pr-2" style={{ height: hourHeight }}>
+              {String(h).padStart(2, "0")}:00
+            </div>
+          ))}
+        </div>
+        {children}
       </div>
-      <div className="text-right text-xs text-neutral-500">
-        {Array.from({ length: 24 }, (_, h) => (
-          <div key={h} className="pr-2" style={{ height: hourHeight }}>
-            {String(h).padStart(2, "0")}:00
-          </div>
-        ))}
-      </div>
-      {children}
     </div>
   );
 }
@@ -388,11 +612,17 @@ function HourDay({ node }: BlockRendererProps) {
     entries
       .filter((e) => !e.allDay)
       .map((entry) => {
-        const top = localDay(entry.start) < day ? 0 : minutes(entry.start);
+        // Allocate lanes using the actual touch rectangles. Two adjacent
+        // short events can then sit side by side without covering one another.
+        const duration = data.touch ? 30 : 15;
+        const top =
+          localDay(entry.start) < day
+            ? 0
+            : Math.min(minutes(entry.start), 1440 - duration);
         const bottom =
           localDay(entry.end) > day
             ? 1440
-            : Math.min(1440, Math.max(top + 15, minutes(entry.end)));
+            : Math.min(1440, Math.max(top + duration, minutes(entry.end)));
         return { entry, top, bottom };
       }),
   );
@@ -400,6 +630,7 @@ function HourDay({ node }: BlockRendererProps) {
     <div
       role="group"
       aria-label={`Timed events for ${date}`}
+      data-today={date === data.today || undefined}
       className="relative min-w-0 border-l dark:border-neutral-700"
       style={{
         height: 24 * hourHeight,
@@ -433,6 +664,16 @@ function HourDay({ node }: BlockRendererProps) {
         );
       }}
     >
+      {date === data.today && (
+        <div
+          data-current-time
+          style={{ top: (minutes(data.now) / 1440) * 100 + "%" }}
+        >
+          <time dateTime={new Date(data.now).toISOString()}>
+            {shortTime(data.now)}
+          </time>
+        </div>
+      )}
       {layout.map(({ item: { entry, top, bottom }, lane, count }) => (
         <div
           key={String(entry.row.id)}
@@ -448,7 +689,7 @@ function HourDay({ node }: BlockRendererProps) {
             entry={entry}
             day={day}
             positioned
-            compact={bottom - top < 30}
+            compact={bottom - top <= 30}
           />
         </div>
       ))}
@@ -521,6 +762,10 @@ function CalendarColorForm({
 }
 
 export function TrellisCalendarView({
+  page,
+  databaseKey,
+  databaseTools,
+  filtersActive,
   pageId,
   rows,
   properties,
@@ -530,6 +775,10 @@ export function TrellisCalendarView({
   save,
   open,
 }: {
+  page?: CalendarPage;
+  databaseKey?: string;
+  databaseTools?: ReactNode;
+  filtersActive?: boolean;
   pageId: bigint;
   rows: PageRow[];
   properties: PropertyDefinitionRow[];
@@ -540,9 +789,19 @@ export function TrellisCalendarView({
   open: (row: PageRow, copies?: CalendarCopy[]) => void;
 }) {
   const touch = useDisplayMode().mode === "touch";
-  const today = localDay(Date.now());
-  const [anchor, setAnchor] = useState(today),
-    [period, setPeriod] = useState<CalendarPeriod>("Month");
+  const {
+    anchor,
+    period,
+    choosePeriod,
+    today,
+    now,
+    jump,
+    goToday,
+    selectDate,
+    openDay,
+  } = useCalendarView(databaseKey);
+  const [panel, setPanel] = useState<"page" | "calendar">();
+  const [agendaDay, setAgendaDay] = useState<number>();
   const [hidden, setHidden] = useState<Set<bigint>>(new Set()),
     [drag, setDrag] = useState<Drag | null>(null);
   const [creating, setCreating] = useState<{ day: number; minute?: number }>(),
@@ -791,7 +1050,11 @@ export function TrellisCalendarView({
     1,
   );
   const doc = useMemo(() => {
-    const monthDoc = monthDocument(String(pageId), month);
+    const monthDoc = monthDocument(
+      String(pageId),
+      month,
+      period === "Rolling" ? first : undefined,
+    );
     if (period !== "Week" && period !== "Day") return monthDoc;
     return {
       ...monthDoc,
@@ -995,18 +1258,60 @@ export function TrellisCalendarView({
     }
   }
   const lastSlot = schedule.slots.find((s) => s.pageId === last);
-  const focus = (day: number) => {
-    setAnchor(day);
-    setPeriod("Day");
+  const agenda = useRef<HTMLDivElement>(null);
+  const agendaReady = colorsReady && days.size > 0;
+  useLayoutEffect(() => {
+    const pane = agenda.current;
+    if (!pane || period !== "Agenda") return;
+    const target = pane.querySelector<HTMLElement>("[data-agenda-start]");
+    pane.scrollTop = target
+      ? target.getBoundingClientRect().top -
+        pane.getBoundingClientRect().top +
+        pane.scrollTop
+      : 0;
+  }, [period, first, today, jump, agendaReady]);
+  const rolling = period === "Rolling";
+  const unit = rolling ? "week" : period.toLowerCase();
+  const newLabel =
+    destinations.length && destinations.every((d) => d.kind === "pear")
+      ? "New row"
+      : "New event";
+  const lastDay = first + (count - 1) * dayMs;
+  const navigate = (direction: 1 | -1) => {
+    const next = step(anchor, period, direction);
+    selectDate(next === today ? undefined : next);
   };
+  const options = () => setPanel(panel === "calendar" ? undefined : "calendar");
+  const settings = () => setPanel(panel === "page" ? undefined : "page");
   return (
-    <div data-workspace-calendar onDragEnd={() => setDrag(null)}>
-      <header className="flex flex-wrap items-center gap-2 py-3">
+    <div
+      data-workspace-calendar
+      data-calendar-page={page ? true : undefined}
+      onDragEnd={() => setDrag(null)}
+    >
+      <header className="flex flex-wrap items-center gap-2 py-2">
+        {page && (
+          <button
+            onClick={settings}
+            data-calendar-title
+            aria-expanded={panel === "page"}
+            title={page.title || "Calendar"}
+          >
+            {page.title || "Calendar"}
+          </button>
+        )}
         <h3 aria-live="polite" className="mr-auto font-semibold">
-          {period === "Week"
-            ? stampLabel(first, { month: "short", day: "numeric" }) +
+          {period === "Week" || rolling
+            ? stampLabel(first, {
+                month: "short",
+                day: "numeric",
+                ...(new Date(first).getUTCFullYear() !==
+                new Date(lastDay).getUTCFullYear()
+                  ? { year: "numeric" }
+                  : {}),
+              }) +
               " – " +
-              stampLabel(first + 6 * dayMs, {
+              stampLabel(lastDay, {
                 month: "short",
                 day: "numeric",
                 year: "numeric",
@@ -1021,26 +1326,28 @@ export function TrellisCalendarView({
           className={control}
           aria-label="Calendar view"
           value={period}
-          onChange={(e) => setPeriod(e.target.value as CalendarPeriod)}
+          onChange={(e) => choosePeriod(e.target.value as CalendarPeriod)}
         >
-          {periodNames.map((p) => (
-            <option key={p}>{p}</option>
+          {Object.entries(periods).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
           ))}
         </select>
         <button
           className={control}
-          aria-label={"Previous " + period.toLowerCase()}
-          onClick={() => setAnchor(step(anchor, period, -1))}
+          aria-label={"Previous " + unit}
+          onClick={() => navigate(-1)}
         >
           ‹
         </button>
-        <button className={control} onClick={() => setAnchor(today)}>
+        <button className={control} onClick={goToday}>
           Today
         </button>
         <button
           className={control}
-          aria-label={"Next " + period.toLowerCase()}
-          onClick={() => setAnchor(step(anchor, period, 1))}
+          aria-label={"Next " + unit}
+          onClick={() => navigate(1)}
         >
           ›
         </button>
@@ -1053,17 +1360,54 @@ export function TrellisCalendarView({
           </span>
         )}
         {(destinations.length > 0 || (creationReady && googleImport)) && (
-          <button data-calendar-create className={control} onClick={() => create(anchor, 540)}>
-            {destinations.length > 0 &&
-            destinations.every((d) => d.kind === "pear")
-              ? "New row"
-              : "New event"}
+          <button
+            data-calendar-create
+            className={control}
+            onClick={() => create(anchor, 540)}
+          >
+            {newLabel}
           </button>
         )}
+        {page && (
+          <>
+            {(filtersActive || hidden.size > 0) && (
+              <button className={control} onClick={options}>
+                Filters active
+              </button>
+            )}
+            <PageMoreMenu
+              items={[
+                { label: "Calendar options", onClick: options },
+                { label: "Page settings", onClick: settings },
+                ...page.menuItems,
+              ]}
+            >
+              <div className="max-w-[min(90vw,22rem)] px-3">
+                {page.template}
+              </div>
+            </PageMoreMenu>
+          </>
+        )}
+      </header>
+      {page && panel && (
+        <div className="flex items-center justify-between border-b py-1 text-sm dark:border-neutral-700">
+          <strong>
+            {panel === "page" ? "Page settings" : "Calendar options"}
+          </strong>
+          <button className={control} onClick={() => setPanel(undefined)}>
+            Done
+          </button>
+        </div>
+      )}
+      {panel === "page" && page && (
+        <div data-calendar-panel>{page.settings}</div>
+      )}
+      <div data-calendar-panel hidden={!!page && panel !== "calendar"}>
+        {databaseTools}
         {!base && !combined && dates.length > 0 && (
-          <details className="relative">
+          <details>
             <summary className={control}>Date fields</summary>
-            <div className="absolute right-0 z-10 grid w-52 gap-2 rounded border bg-white p-3 dark:bg-neutral-900">
+            <div className="grid w-52 gap-2 rounded border p-3">
               {(["Start", "End"] as const).map((label) => (
                 <label key={label}>
                   {label}{" "}
@@ -1089,76 +1433,76 @@ export function TrellisCalendarView({
             </div>
           </details>
         )}
-      </header>
-      {combined && !sourceMappings && colorsReady && (
-        <EditCalendarSources
-          sources={available.filter(
-            (s) => s.account || members.some((m) => m.id === s.id),
-          )}
-          selected={members.map((s) => String(s.id))}
-          save={async (ids) => {
-            await save({ ...config, calendarSources: ids });
-          }}
-        />
-      )}
-      <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-neutral-500">
-        <span>{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
-        {combined &&
-          colorsReady &&
-          members.map((a) => (
-            <div key={String(a.id)} className="flex items-center gap-1">
-              <label className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={!hidden.has(a.id)}
-                  style={{
-                    accentColor: a.color,
-                  }}
-                  onChange={() =>
-                    setHidden((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(a.id)) next.delete(a.id);
-                      else next.add(a.id);
-                      return next;
-                    })
+        {combined && !sourceMappings && colorsReady && (
+          <EditCalendarSources
+            sources={available.filter(
+              (s) => s.account || members.some((m) => m.id === s.id),
+            )}
+            selected={members.map((s) => String(s.id))}
+            save={async (ids) => {
+              await save({ ...config, calendarSources: ids });
+            }}
+          />
+        )}
+        <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-neutral-500">
+          <span>{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+          {combined &&
+            colorsReady &&
+            members.map((a) => (
+              <div key={String(a.id)} className="flex items-center gap-1">
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={!hidden.has(a.id)}
+                    style={{
+                      accentColor: a.color,
+                    }}
+                    onChange={() =>
+                      setHidden((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(a.id)) next.delete(a.id);
+                        else next.add(a.id);
+                        return next;
+                      })
+                    }
+                  />
+                  {a.name}
+                </label>
+                <button
+                  type="button"
+                  aria-label={`Change color for ${a.name}`}
+                  title={`Change color for ${a.name}`}
+                  aria-expanded={editingColor === a.id}
+                  className="grid size-6 place-items-center rounded hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  onClick={() =>
+                    setEditingColor(editingColor === a.id ? undefined : a.id)
                   }
-                />
-                {a.name}
-              </label>
-              <button
-                type="button"
-                aria-label={`Change color for ${a.name}`}
-                title={`Change color for ${a.name}`}
-                aria-expanded={editingColor === a.id}
-                className="grid size-6 place-items-center rounded hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                onClick={() =>
-                  setEditingColor(editingColor === a.id ? undefined : a.id)
-                }
-              >
-                <span
-                  className="size-3 rounded-full border border-black/15"
-                  style={{ backgroundColor: a.color }}
-                />
-              </button>
-            </div>
-          ))}
-        {lastSlot && <ChangeStatus schedule={schedule} slot={lastSlot} />}
+                >
+                  <span
+                    className="size-3 rounded-full border border-black/15"
+                    style={{ backgroundColor: a.color }}
+                  />
+                </button>
+              </div>
+            ))}
+        </div>
+        {combined && colorSource && (
+          <CalendarColorForm
+            key={String(colorSource.id)}
+            source={colorSource}
+            cancel={() => setEditingColor(undefined)}
+            apply={async (value) => {
+              const calendarColors = { ...config.calendarColors };
+              if (value) calendarColors[String(colorSource.id)] = value;
+              else delete calendarColors[String(colorSource.id)];
+              if ((await save({ calendarColors })) === false)
+                throw Error("Save failed");
+              setEditingColor(undefined);
+            }}
+          />
+        )}
       </div>
-      {combined && colorSource && (
-        <CalendarColorForm
-          key={String(colorSource.id)}
-          source={colorSource}
-          cancel={() => setEditingColor(undefined)}
-          apply={async (value) => {
-            const calendarColors = { ...config.calendarColors };
-            if (value) calendarColors[String(colorSource.id)] = value;
-            else delete calendarColors[String(colorSource.id)];
-            if ((await save({ calendarColors })) === false)
-              throw Error("Save failed");
-            setEditingColor(undefined);
-          }}
-        />
-      )}
+      {lastSlot && <ChangeStatus schedule={schedule} slot={lastSlot} />}
       {pickMove && (
         <div
           role="group"
@@ -1219,6 +1563,12 @@ export function TrellisCalendarView({
       <CalendarData.Provider
         value={{
           touch,
+          fullPage: !!page,
+          count,
+          now,
+          jump,
+          newLabel,
+          showAgenda: setAgendaDay,
           create,
           createdRowId,
           days,
@@ -1228,50 +1578,62 @@ export function TrellisCalendarView({
           open,
           drag,
           drop,
-          focus,
+          focus: openDay,
           begin: (d, e) => {
-            if (touch) { e.preventDefault(); return; }
+            if (touch) {
+              e.preventDefault();
+              return;
+            }
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("text/plain", String(d.entry.row.id));
             setDrag(d);
           },
         }}
       >
-        {!colorsReady ? (
-          <p role="status" className="py-3 text-sm text-neutral-500">
-            Loading calendar…
-          </p>
-        ) : period === "Agenda" ? (
-          <div>
-            {[...days]
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(([date, entries]) => (
-                <section key={date} className="mb-3">
-                  <h4 className="text-sm font-semibold">
-                    {stampLabel(Date.parse(date), {
-                      weekday: "long",
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </h4>
-                  {entries.map((entry) => (
-                    <Chip
-                      key={String(entry.row.id)}
-                      entry={entry}
-                      day={Date.parse(date)}
-                    />
-                  ))}
-                </section>
-              ))}
-            {!days.size && <p>No events this month.</p>}
-          </div>
-        ) : (
-          <TrellisSurface
-            document={doc}
-            catalog={monthCatalog}
-            renderers={renderers}
-          />
+        {agendaDay !== undefined && (
+          <DayAgenda day={agendaDay} close={() => setAgendaDay(undefined)} />
         )}
+        <div ref={agenda} data-calendar-body key={period}>
+          {!colorsReady ? (
+            <p role="status" className="py-3 text-sm text-neutral-500">
+              Loading calendar…
+            </p>
+          ) : period === "Agenda" ? (
+            <div>
+              {[...days]
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([date, entries]) => (
+                  <section
+                    key={date}
+                    data-agenda-start={date >= dayKey(today) || undefined}
+                    className="mb-3"
+                  >
+                    <h4 className="text-sm font-semibold">
+                      {stampLabel(Date.parse(date), {
+                        weekday: "long",
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </h4>
+                    {entries.map((entry) => (
+                      <Chip
+                        key={String(entry.row.id)}
+                        entry={entry}
+                        day={Date.parse(date)}
+                      />
+                    ))}
+                  </section>
+                ))}
+              {!days.size && <p>No events this month.</p>}
+            </div>
+          ) : (
+            <TrellisSurface
+              document={doc}
+              catalog={monthCatalog}
+              renderers={renderers}
+            />
+          )}
+        </div>
       </CalendarData.Provider>
     </div>
   );
