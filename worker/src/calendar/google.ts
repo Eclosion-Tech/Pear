@@ -81,6 +81,7 @@ export async function listCalendars(token: string) {
 type When = { date?: string; dateTime?: string; timeZone?: string };
 type Event = {
   iCalUID?: string;
+  colorId?: string;
   originalStartTime?: When;
   id: string;
   status?: string;
@@ -162,18 +163,49 @@ export function calendarItem(
   };
 }
 
+export type EventPalette = ReadonlyMap<string, string>;
+
+// Google defines separate global palettes for events and calendars. Only cache
+// the public ID-to-RGB mapping, never a token, calendar ID or event.
+export async function eventPalette(token: string): Promise<EventPalette> {
+  const colors = await resource<{
+    event?: Record<string, { background?: string }>;
+  }>("/colors?fields=event", token);
+  const palette = new Map<string, string>();
+  for (const [id, value] of Object.entries(colors.event ?? {})) {
+    if (value?.background && /^#[0-9a-f]{6}$/i.test(value.background)) {
+      palette.set(id, value.background.toLowerCase());
+    }
+  }
+  if (!palette.size) throw new Error("Missing Google event colors");
+  return palette;
+}
+
+export function coloredItem(
+  event: Event,
+  zone: string,
+  window: ReturnType<typeof importWindow>,
+  palette?: EventPalette,
+) {
+  return {
+    event: timedItem(event, zone, window),
+    color: event.colorId ? (palette?.get(event.colorId) ?? "") : "",
+  };
+}
+
 export async function* eventPages(
   token: string,
   calendarId: string,
   cursor: string,
   window: ReturnType<typeof importWindow>,
+  palette?: EventPalette,
 ) {
   const params = new URLSearchParams({
     singleEvents: "true",
     showDeleted: "true",
     maxResults: "100",
     fields:
-      "nextPageToken,nextSyncToken,timeZone,items(id,iCalUID,originalStartTime,etag,locked,organizer/self,guestsCanModify,status,summary,start,end,location,htmlLink)",
+      "nextPageToken,nextSyncToken,timeZone,items(id,iCalUID,colorId,originalStartTime,etag,locked,organizer/self,guestsCanModify,status,summary,start,end,location,htmlLink)",
   });
   if (cursor) params.set("syncToken", cursor);
   else {
@@ -188,7 +220,7 @@ export async function* eventPages(
     );
     yield {
       items: (page.items ?? []).map((e) =>
-        timedItem(e, page.timeZone || "UTC", window),
+        coloredItem(e, page.timeZone || "UTC", window, palette),
       ),
       cursor: page.nextSyncToken,
     };

@@ -12,7 +12,9 @@ import {
   tokenRequest,
   sourceDetails,
   patchSchedule,
-  timedItem,
+  coloredItem,
+  eventPalette,
+  type EventPalette,
   insertEvent,
   type Draft,
 } from "./google.js";
@@ -37,6 +39,21 @@ export class CalendarRunner {
   private readonly db: HttpStdbTransport;
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
+  private palette?: EventPalette;
+  private refreshColorsAt = 0;
+  private async colors(token: string) {
+    if (Date.now() >= this.refreshColorsAt) {
+      try {
+        this.palette = await eventPalette(token);
+        this.refreshColorsAt = Date.now() + 86_400_000;
+      } catch {
+        // Keep syncing appointments and preserve previously imported colors
+        // if the optional palette request fails. Retry on the next poll.
+        this.refreshColorsAt = Date.now() + 60_000;
+      }
+    }
+    return this.palette;
+  }
   private readonly nextCheck = new Map<string, number>();
   constructor(options: { uri: string; dbName: string; token: string }) {
     this.db = new HttpStdbTransport({
@@ -211,6 +228,14 @@ export class CalendarRunner {
         writable,
         zone,
       );
+      const palette = await this.colors(token.access_token);
+      const apply = (items: ReturnType<typeof coloredItem>[]) =>
+        palette
+          ? call("apply_colored_calendar_events", items)
+          : call(
+              "apply_identified_calendar_events",
+              items.map((i) => i.event),
+            );
       for (const draft of creates) {
         try {
           if (!writable) throw new GoogleError(403);
@@ -219,9 +244,7 @@ export class CalendarRunner {
             account.calendar_id,
             draft,
           );
-          await call("apply_identified_calendar_events", [
-            timedItem(created, zone, window),
-          ]);
+          await apply([coloredItem(created, zone, window, palette)]);
           await call("finish_calendar_draft", draft.key, true);
         } catch (e) {
           if (
@@ -249,9 +272,7 @@ export class CalendarRunner {
             Number(edit.start_ms),
             Number(edit.end_ms),
           );
-          await call("apply_identified_calendar_events", [
-            timedItem(event, zone, window),
-          ]);
+          await apply([coloredItem(event, zone, window, palette)]);
         } catch (e) {
           if (
             !(e instanceof GoogleError) ||
@@ -270,7 +291,10 @@ export class CalendarRunner {
           status,
         );
       }
-      const checkpoint = "identified:" + window.key;
+      // A new checkpoint triggers one full pass for existing connections,
+      // even for events that have not changed since the upgrade.
+      const colored = "colored:" + window.key;
+      const checkpoint = palette ? colored : "identified:" + window.key;
       const sync = async (cursor: string) => {
         let next = "";
         for await (const page of eventPages(
@@ -278,13 +302,17 @@ export class CalendarRunner {
           account.calendar_id,
           cursor,
           window,
+          palette,
         )) {
-          await call("apply_identified_calendar_events", page.items);
+          await apply(page.items);
           next = page.cursor ?? "";
         }
         await call("finish_google_calendar", next, checkpoint, !cursor);
       };
-      const cursor = s.window === checkpoint ? s.cursor : "";
+      const cursor =
+        s.window === checkpoint || (!palette && s.window === colored)
+          ? s.cursor
+          : "";
       try {
         await sync(cursor);
       } catch (e) {

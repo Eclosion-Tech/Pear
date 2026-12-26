@@ -46,6 +46,7 @@ import AppendBridgeCommandChunkReducer from "./append_bridge_command_chunk_reduc
 import AppendPageDocReducer from "./append_page_doc_reducer";
 import AppendProtectedMailDerivationReducer from "./append_protected_mail_derivation_reducer";
 import AppendProtectedMailMessageReducer from "./append_protected_mail_message_reducer";
+import ApplyColoredCalendarEventsReducer from "./apply_colored_calendar_events_reducer";
 import ApplyGoogleCalendarEventsReducer from "./apply_google_calendar_events_reducer";
 import ApplyIdentifiedCalendarEventsReducer from "./apply_identified_calendar_events_reducer";
 import ApplyTimedCalendarEventsReducer from "./apply_timed_calendar_events_reducer";
@@ -383,6 +384,7 @@ import BridgeDeviceGrantRow from "./bridge_device_grant_table";
 import BridgeDeviceSummaryRow from "./bridge_device_summary_table";
 import CalendarChangeRow from "./calendar_change_table";
 import CalendarDraftRow from "./calendar_draft_table";
+import CalendarEventColorRow from "./calendar_event_color_table";
 import CalendarOccurrenceRow from "./calendar_occurrence_table";
 import CalendarSlotRow from "./calendar_slot_table";
 import CalendarSourceRow from "./calendar_source_table";
@@ -867,6 +869,17 @@ const tablesSchema = __schema({
       { name: 'calendar_draft_key_key', constraint: 'unique', columns: ['key'] },
     ],
   }, CalendarDraftRow),
+  calendar_event_color: __table({
+    name: 'calendar_event_color',
+    indexes: [
+      { name: 'page_id', algorithm: 'btree', columns: [
+        'pageId',
+      ] },
+    ],
+    constraints: [
+      { name: 'calendar_event_color_page_id_key', constraint: 'unique', columns: ['pageId'] },
+    ],
+  }, CalendarEventColorRow),
   calendar_occurrence: __table({
     name: 'calendar_occurrence',
     indexes: [
@@ -1691,6 +1704,7 @@ const reducersSchema = __reducers(
   __reducerSchema("append_page_doc", AppendPageDocReducer),
   __reducerSchema("append_protected_mail_derivation", AppendProtectedMailDerivationReducer),
   __reducerSchema("append_protected_mail_message", AppendProtectedMailMessageReducer),
+  __reducerSchema("apply_colored_calendar_events", ApplyColoredCalendarEventsReducer),
   __reducerSchema("apply_google_calendar_events", ApplyGoogleCalendarEventsReducer),
   __reducerSchema("apply_identified_calendar_events", ApplyIdentifiedCalendarEventsReducer),
   __reducerSchema("apply_timed_calendar_events", ApplyTimedCalendarEventsReducer),
