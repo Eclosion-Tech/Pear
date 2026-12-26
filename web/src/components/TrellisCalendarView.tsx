@@ -33,6 +33,7 @@ import { useCalendarPages } from "@/src/hooks/useCalendarSources";
 import { useScopedTable } from "@/src/hooks/useScopedTable";
 import type {
   CalendarOccurrence,
+  CalendarEventColor,
   PageAccessRule,
   DatabaseView,
 } from "@/src/module_bindings/types";
@@ -42,7 +43,7 @@ import type {
   usePagePropertyValues,
 } from "@/src/hooks/useDatabase";
 import { dayMs, monthCatalog, monthDocument } from "../lib/calendar/month";
-import { calendarSourceColors } from "../lib/calendar/sourceColors";
+import { calendarSourceColors, eventStyle } from "../lib/calendar/sourceColors";
 import { effectivePagePermission, pageAccessScope } from "../lib/pageAccess";
 import {
   columns,
@@ -90,6 +91,7 @@ type Entry = {
   slot?: Slot;
   movable: boolean;
   color: string;
+  customColor?: boolean;
   label: string;
   time: string;
 };
@@ -163,8 +165,7 @@ function Chip({
           .filter(Boolean)
           .join(" · ")}
         style={{
-          borderInlineStartColor: entry.color,
-          backgroundColor: entry.color + "27",
+          ...eventStyle(entry),
           borderImage:
             compact && entry.copies
               ? "linear-gradient(to bottom, " +
@@ -356,10 +357,7 @@ function Day({ node }: BlockRendererProps) {
             <span
               key={String(entry.row.id)}
               data-month-preview
-              style={{
-                backgroundColor: entry.color + "27",
-                borderInlineStartColor: entry.color,
-              }}
+              style={eventStyle(entry)}
             >
               {entry.time && (
                 <span className="mr-1 text-sm font-medium">{entry.time}</span>
@@ -421,10 +419,7 @@ function DayAgenda({ day, close }: { day: number; close: () => void }) {
         <button
           key={String(entry.row.id)}
           className="mb-2 flex min-h-11 w-full items-center gap-3 rounded-lg border-l-4 px-3 py-2 text-left text-sm"
-          style={{
-            backgroundColor: entry.color + "27",
-            borderInlineStartColor: entry.color,
-          }}
+          style={eventStyle(entry)}
           onClick={() => {
             close();
             data.open(entry.row, entry.copies);
@@ -807,6 +802,12 @@ export function TrellisCalendarView({
   const [creating, setCreating] = useState<{ day: number; minute?: number }>(),
     [submitted, setSubmitted] = useState("");
   const [createdRowId, setCreatedRowId] = useState<bigint>();
+  const { rows: eventColors, ready: eventColorsReady } =
+    useScopedTable<CalendarEventColor>(
+      tables.calendar_event_color,
+      "SELECT * FROM calendar_event_color",
+      () => true,
+    );
   const { rows: occurrences, ready: occurrencesReady } =
     useScopedTable<CalendarOccurrence>(
       tables.calendar_occurrence,
@@ -1081,13 +1082,20 @@ export function TrellisCalendarView({
   // Render their first frame together, including when navigating back to a warm page cache.
   const colorsReady =
     !(combined || config.calendarTime || base) ||
-    (pagesReady && viewsReady && schedule.ready && occurrencesReady);
+    (pagesReady &&
+      viewsReady &&
+      schedule.ready &&
+      occurrencesReady &&
+      eventColorsReady);
   const days = useMemo(() => {
     const result = new Map<string, Entry[]>(),
       slots = new Map(schedule.slots.map((s) => [s.pageId, s]));
     if (!colorsReady) return result;
     const sources = new Map(schedule.sources.map((s) => [s.id, s])),
       accounts = new Map(schedule.accounts.map((a) => [a.id, a]));
+    const overrides = new Map(
+      eventColors.map(({ pageId, color }) => [pageId, color]),
+    );
     const identities = new Map(
       occurrences.map((o) => [o.pageId, o.occurrenceKey]),
     );
@@ -1104,6 +1112,7 @@ export function TrellisCalendarView({
       const slot = slots.get(row.id);
       let entry: Entry;
       if (slot) {
+        const custom = overrides.get(row.id);
         const { startMs, endMs, allDay } = slot.timing,
           start = Number(startMs),
           end = Number(endMs);
@@ -1116,8 +1125,12 @@ export function TrellisCalendarView({
           sourceId: slot.connectionId,
           occurrence: identities.get(row.id),
           movable: canMove(schedule, slot),
+          customColor: !!custom,
           color:
-            member?.color ?? sources.get(slot.connectionId)?.color ?? "#2563eb",
+            custom ??
+            member?.color ??
+            sources.get(slot.connectionId)?.color ??
+            "#2563eb",
           label: member?.name ?? accounts.get(slot.connectionId)?.label ?? "",
           time: allDay ? "" : shortTime(start),
         };
@@ -1201,6 +1214,7 @@ export function TrellisCalendarView({
     return result;
   }, [
     occurrences,
+    eventColors,
     colorsReady,
     members,
     combined,

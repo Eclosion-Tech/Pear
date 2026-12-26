@@ -99,6 +99,7 @@ try {
   const entry = (id: string, day: number) => ({
     id,
     summary: "Team meeting",
+    colorId: phase === "delta" ? undefined : day === 11 ? "4" : "6",
     start: { date: month + "-" + day },
     end: { date: month + "-" + (day + 1) },
     htmlLink: "https://calendar.google.com/",
@@ -131,6 +132,14 @@ try {
       return Response.json({ access_token: "access", scope });
     }
     assert.equal(u.hostname, "www.googleapis.com");
+    if (u.pathname.endsWith("/colors"))
+      return Response.json({
+        calendar: { "4": { background: "#111111" } },
+        event: {
+          "4": { background: "#AA4455" },
+          "6": { background: "#eeb201" },
+        },
+      });
     if (u.pathname.endsWith("/calendarList"))
       return Response.json({
         items: [
@@ -162,6 +171,7 @@ try {
       if (init?.method === "PATCH") {
         assert.equal(new Headers(init.headers).get("If-Match"), testEvent.etag);
         const update = JSON.parse(String(init.body));
+        assert(!("colorId" in update));
         patches += 1;
         testEvent = {
           ...testEvent,
@@ -172,6 +182,7 @@ try {
       return Response.json(testEvent);
     }
     assert(u.pathname.endsWith("/calendars/personal/events"));
+    assert(u.searchParams.get("fields")?.includes("colorId"));
     if (phase === "expired") return new Response(null, { status: 410 });
     if (phase === "delta") {
       assert.equal(u.searchParams.get("syncToken"), "first");
@@ -332,6 +343,16 @@ try {
     .sql<{ page_id: number; id: string }>("SELECT * FROM google_calendar_event")
     .then((r) => r.sort((a, b) => a.id.localeCompare(b.id)));
   assert(a && b);
+  const colors = () =>
+    owner.sql<{ page_id: number; color: string }>(
+      "SELECT page_id, color FROM calendar_event_color",
+    );
+  const initialColors = new Map(
+    (await colors()).map((row) => [row.page_id, row.color]),
+  );
+  assert.equal(initialColors.get(a.page_id), "#aa4455");
+  assert.equal(initialColors.get(b.page_id), "#eeb201");
+  assert.deepEqual(await other.sql("SELECT * FROM calendar_event_color"), []);
   assert.equal(
     (await other.sql("SELECT * FROM page WHERE id = ?", [a.page_id])).length,
     0,
@@ -364,6 +385,8 @@ try {
       )[0].cursor === "second",
     "delta",
   );
+  // A went back to the calendar default. B was cancelled.
+  assert.deepEqual(await colors(), []);
   const cells = await owner.sql(
     "SELECT * FROM page_property_value WHERE page_id = ?",
     [a.page_id],
@@ -405,6 +428,7 @@ try {
       )[0].cursor === "fresh",
     "full reconciliation",
   );
+  assert.deepEqual(await colors(), [{ page_id: a.page_id, color: "#eeb201" }]);
   assert.equal(
     (await publisher.sql("SELECT * FROM google_calendar_event")).length,
     2,
@@ -500,6 +524,7 @@ try {
   await owner.call("set_google_calendar_enabled", [c.id, true]);
   await publisher.call("claim_google_calendar", [c.id, "resumed"]);
   await owner.call("disconnect_google_calendar", [c.id]);
+  assert.deepEqual(await colors(), []);
   await assert.rejects(
     publisher.call("finish_google_calendar", [
       c.id,
@@ -518,7 +543,7 @@ try {
     1,
   );
   console.log(
-    "PASS: encrypted OAuth handoff, owner-only picker, private pages, paginated import, move, cancellation, note preservation, expired cursor, multi-select, read-only guard, Google creation, edit, stale version rejection, undo and disconnect",
+    "PASS: encrypted OAuth handoff, owner-only picker, private pages, paginated import, owner-only event colors and reset, move, cancellation, note preservation, expired cursor, multi-select, read-only guard, Google creation, edit, stale version rejection, undo and disconnect",
   );
 } finally {
   runner?.stop();

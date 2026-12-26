@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarSourceColors } from "./sourceColors";
+import { calendarSourceColors, eventStyle } from "./sourceColors";
 
 const sources = [
   { id: 3n, color: "#2563EB" },
@@ -38,4 +38,19 @@ describe("combined calendar colors", () => {
     for (const value of colors.values())
       expect(value).toMatch(/^#[0-9a-f]{6}$/);
   });
+});
+
+it("uses solid, readable all-day overrides and preserves the timed event accent", () => {
+  const dark = { color: "#224488", customColor: true, allDay: true };
+  expect(eventStyle(dark)).toMatchObject({
+    backgroundColor: "#224488",
+    color: "#fff",
+  });
+  expect(eventStyle({ ...dark, color: "#ffda57" }).color).toBe("#000");
+  expect(eventStyle({ ...dark, allDay: false }).borderInlineStartColor).toBe(
+    "#224488",
+  );
+  expect(eventStyle({ ...dark, customColor: false }).backgroundColor).toBe(
+    "#22448827",
+  );
 });

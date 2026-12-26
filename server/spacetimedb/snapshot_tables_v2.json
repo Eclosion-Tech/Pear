@@ -65,6 +65,7 @@
   "exclude": {
     "calendar_source": "Live Google calendar permissions and metadata.",
     "calendar_slot": "Live Google occurrence metadata.",
+    "calendar_event_color": "Per-event Google color overrides rebuilt during sync.",
     "calendar_occurrence": "Cross-calendar occurrence identity rebuilt during sync.",
     "calendar_draft": "Pending Google event creation, never replay on restore.",
     "calendar_change": "Live outbound Google edits, never replay on restore.",

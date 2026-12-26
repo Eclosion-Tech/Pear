@@ -12,6 +12,16 @@ If a shared calendar shows **Read-only in this session**, open **Manage connecti
 
 A writable source supports **New event**, dragging an occurrence to another date or time, resizing its bottom edge in the hourly grid, or editing the schedule in the row. Click an empty hour to create a timed event. Select **Undo** after Google confirms a move to restore the previous schedule. A recurring event edit applies to that occurrence. Google may notify guests when its schedule changes.
 
+## Google event colors
+
+You can use different colors for people or activities on a single calendar. Set the event color in Google Calendar. After sync, Pear uses that color in the month grid, the day’s event list, Week, Day and Agenda. Timed events have a colored edge and explicitly colored all-day events have a solid background. Events with the default color use their calendar’s color, including any fallback you chose in a combined view.
+
+Pear reads standard Google event colors. Custom Google label palettes are not imported. Changing a time in Pear leaves the Google color unchanged. Already connected calendars refresh their existing events automatically after the upgrade.
+
+![Sample events on one color-coded calendar in Touch mode](assets/google-calendar-event-colors.png)
+
+[See the same sample calendar in Week view](assets/google-calendar-event-colors-week.png)
+
 ## Choosing a calendar view
 
 On a full calendar page, use the view picker beside **Today**. Pear remembers your choice for that calendar on this device. **Month** shows a calendar month. **Month · This week first** starts with the current Sunday through Saturday and shows four more weeks. The arrows move one week at a time. **Today** returns to the current week and resumes following the date.
