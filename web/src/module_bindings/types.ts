@@ -707,6 +707,13 @@ export const CalendarDraft = __t.object("CalendarDraft", {
 });
 export type CalendarDraft = __Infer<typeof CalendarDraft>;
 
+export const CalendarEventColor = __t.object("CalendarEventColor", {
+  pageId: __t.u64(),
+  owner: __t.identity(),
+  color: __t.string(),
+});
+export type CalendarEventColor = __Infer<typeof CalendarEventColor>;
+
 export const CalendarItem = __t.object("CalendarItem", {
   key: __t.string(),
   title: __t.string(),
@@ -760,6 +767,14 @@ export const CalendarTiming = __t.object("CalendarTiming", {
   locked: __t.bool(),
 });
 export type CalendarTiming = __Infer<typeof CalendarTiming>;
+
+export const ColoredCalendarItem = __t.object("ColoredCalendarItem", {
+  get event() {
+    return IdentifiedCalendarItem;
+  },
+  color: __t.string(),
+});
+export type ColoredCalendarItem = __Infer<typeof ColoredCalendarItem>;
 
 // The tagged union or sum type for the algebraic type `ComponentCapability`.
 export const ComponentCapability = __t.enum("ComponentCapability", {

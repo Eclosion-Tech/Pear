@@ -512,6 +512,7 @@ pub fn disconnect_google_calendar(ctx: &ReducerContext, id: u64) -> Result<(), S
         ctx.db.calendar_change().page_id().delete(slot.page_id);
         ctx.db.calendar_slot().page_id().delete(slot.page_id);
         ctx.db.calendar_occurrence().page_id().delete(slot.page_id);
+        ctx.db.calendar_event_color().page_id().delete(slot.page_id);
     }
     for e in ctx.db.google_calendar_event().connection_id().filter(id) {
         ctx.db.google_calendar_event().id().delete(e.id);
@@ -563,6 +564,7 @@ fn hide_event(
     }
     ctx.db.calendar_slot().page_id().delete(e.page_id);
     ctx.db.calendar_occurrence().page_id().delete(e.page_id);
+    ctx.db.calendar_event_color().page_id().delete(e.page_id);
     ctx.db.calendar_change().page_id().delete(e.page_id);
     e.active = false;
     ctx.db.google_calendar_event().id().update(e);
@@ -1159,6 +1161,78 @@ pub fn finish_calendar_draft(
     } else {
         draft.status = "Google declined this event".into();
         ctx.db.calendar_draft().key().update(draft);
+    }
+    Ok(())
+}
+
+// A sparse override on an imported row. Keep existing slot and occurrence
+// schemas intact so old clients can still read events during an upgrade.
+#[table(accessor = calendar_event_color, public)]
+pub struct CalendarEventColor {
+    #[primary_key]
+    pub page_id: u64,
+    pub owner: Identity,
+    pub color: String,
+}
+#[client_visibility_filter]
+const EVENT_COLOR_OWNER: Filter =
+    Filter::Sql("SELECT * FROM calendar_event_color WHERE owner = :sender");
+
+#[derive(SpacetimeType)]
+pub struct ColoredCalendarItem {
+    pub event: IdentifiedCalendarItem,
+    // Empty means the event inherits its calendar's color.
+    pub color: String,
+}
+
+#[reducer]
+pub fn apply_colored_calendar_events(
+    ctx: &ReducerContext,
+    id: u64,
+    lease: String,
+    items: Vec<ColoredCalendarItem>,
+) -> Result<(), String> {
+    let (connection, _) = leased(ctx, id, &lease)?;
+    let (events, colors): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .map(|v| {
+            let key = v.event.item.key.clone();
+            (v.event, (key, v.color))
+        })
+        .unzip();
+    // Resolve the row from the same connection and commit its color in the
+    // same transaction, including on a color-only incremental update.
+    apply_identified_calendar_events(ctx, id, lease, events)?;
+    for (key, color) in colors {
+        let Some(event) = ctx
+            .db
+            .google_calendar_event()
+            .id()
+            .find(format!("{id}:{key}"))
+            .filter(|e| e.active)
+        else {
+            continue;
+        };
+        let table = ctx.db.calendar_event_color();
+        if color.is_empty() {
+            table.page_id().delete(event.page_id);
+            continue;
+        }
+        if color.len() != 7 || !color.starts_with('#') || !color[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid event color".into());
+        }
+        let row = CalendarEventColor {
+            page_id: event.page_id,
+            owner: connection.owner,
+            color,
+        };
+        if let Some(old) = table.page_id().find(row.page_id) {
+            if old.color != row.color {
+                table.page_id().update(row);
+            }
+        } else {
+            table.insert(row);
+        }
     }
     Ok(())
 }

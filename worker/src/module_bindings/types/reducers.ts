@@ -18,6 +18,7 @@ import AppendBridgeCommandChunkReducer from "../append_bridge_command_chunk_redu
 import AppendPageDocReducer from "../append_page_doc_reducer";
 import AppendProtectedMailDerivationReducer from "../append_protected_mail_derivation_reducer";
 import AppendProtectedMailMessageReducer from "../append_protected_mail_message_reducer";
+import ApplyColoredCalendarEventsReducer from "../apply_colored_calendar_events_reducer";
 import ApplyGoogleCalendarEventsReducer from "../apply_google_calendar_events_reducer";
 import ApplyIdentifiedCalendarEventsReducer from "../apply_identified_calendar_events_reducer";
 import ApplyTimedCalendarEventsReducer from "../apply_timed_calendar_events_reducer";
@@ -316,6 +317,7 @@ export type AppendBridgeCommandChunkParams = __Infer<typeof AppendBridgeCommandC
 export type AppendPageDocParams = __Infer<typeof AppendPageDocReducer>;
 export type AppendProtectedMailDerivationParams = __Infer<typeof AppendProtectedMailDerivationReducer>;
 export type AppendProtectedMailMessageParams = __Infer<typeof AppendProtectedMailMessageReducer>;
+export type ApplyColoredCalendarEventsParams = __Infer<typeof ApplyColoredCalendarEventsReducer>;
 export type ApplyGoogleCalendarEventsParams = __Infer<typeof ApplyGoogleCalendarEventsReducer>;
 export type ApplyIdentifiedCalendarEventsParams = __Infer<typeof ApplyIdentifiedCalendarEventsReducer>;
 export type ApplyTimedCalendarEventsParams = __Infer<typeof ApplyTimedCalendarEventsReducer>;

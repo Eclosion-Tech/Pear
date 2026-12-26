@@ -59,3 +59,33 @@ export function calendarSourceColors(
   if (colors.size < ordered.length) fillAutomatic();
   return colors;
 }
+
+// Keep the event's original color on the leading edge in every view. Give
+// explicitly colored all-day events a solid band with readable text.
+export function eventStyle({
+  color,
+  allDay,
+  customColor,
+}: {
+  color: string;
+  allDay: boolean;
+  customColor?: boolean;
+}) {
+  if (!allDay || !customColor || !isColor(color)) {
+    return {
+      borderInlineStartColor: color,
+      backgroundColor: color + (customColor ? "40" : "27"),
+    };
+  }
+  const linear = (offset: number) => {
+    const c = parseInt(color.slice(offset, offset + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+  return {
+    borderInlineStartColor: color,
+    backgroundColor: color,
+    color: luminance > 0.179 ? "#000" : "#fff",
+  };
+}

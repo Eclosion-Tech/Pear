@@ -20,6 +20,7 @@ import {
 import { TrellisCalendarView } from "../../components/TrellisCalendarView";
 import type { PageRow } from "../../hooks/usePages";
 
+const colorRows = vi.hoisted(() => [] as { pageId: bigint; color: string }[]);
 const create = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("next/navigation", () => ({ useParams: () => ({}) }));
 vi.mock("spacetimedb/react", () => ({
@@ -32,6 +33,7 @@ vi.mock("@/src/module_bindings", () => ({
   tables: {
     calendar_slot: "slot",
     calendar_source: "source",
+    calendar_event_color: "eventColor",
     google_calendar_connection: "connection",
     calendar_read_only: "readOnly",
     page: "page",
@@ -41,7 +43,8 @@ vi.mock("@/src/hooks/useScopedTable", () => ({
   useScopedTable: (key: string) => {
     if (key === "page") return { ready: true, rows: [{ id: 1n, title: "Family" }] };
     if (key === "connection") return { ready: true, rows: [{ id: 10n, pageId: 1n, enabled: true }] };
-    if (key === "source") return { ready: true, rows: [{ id: 10n, writable: true }] };
+    if (key === "eventColor") return { ready: true, rows: colorRows.slice() };
+    if (key === "source") return { ready: true, rows: [{ id: 10n, writable: true, color: "#445566" }] };
     const start = BigInt(new Date().setHours(9, 0, 0, 0));
     return {
       ready: true,
@@ -71,6 +74,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   create.mockClear();
+  colorRows.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -550,3 +554,28 @@ it.each(["Week", "Day"])(
     }
   },
 );
+
+it("shows Google event colors in both month grids, details, week, day and agenda", () => {
+  localStorage.setItem("pear:display-mode", "touch");
+  colorRows.push({pageId:2n,color:"#ee9900"});
+  const {choose}=calendarPage();
+  const accent=(selector:string)=>host.querySelector<HTMLElement>(selector)!.style.borderInlineStartColor;
+  const expected=document.createElement("div");
+  expected.style.borderInlineStartColor="#ee9900";
+  for(const period of ["Month","Rolling"]){
+    choose(period);
+    expect(accent("[data-month-preview]")).toBe(expected.style.borderInlineStartColor);
+  }
+  act(()=>host.querySelector<HTMLButtonElement>('[aria-current="date"]')!.click());
+  expect(accent('dialog button[style]')).toBe(expected.style.borderInlineStartColor);
+  click("Close");
+  for(const period of ["Week","Day","Agenda"]){
+    choose(period);
+    expect(accent("[data-calendar-entry]")).toBe(expected.style.borderInlineStartColor);
+  }
+  colorRows.length=0;
+  expected.style.borderInlineStartColor="#445566";
+  choose("Month");
+  expect(accent("[data-month-preview]")).toBe(expected.style.borderInlineStartColor);
+  expect(create).not.toHaveBeenCalled();
+});

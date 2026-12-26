@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calendarItem, importWindow, timedItem } from "./google.js";
+import {
+  calendarItem,
+  coloredItem,
+  eventPalette,
+  eventPages,
+  importWindow,
+  timedItem,
+} from "./google.js";
 
 const window = importWindow(new Date("2026-03-08T12:00Z"));
 test("all-day dates are zone-neutral and the end date is exclusive", () => {
@@ -64,4 +71,39 @@ test("shared recurring invitations match between accounts with different event I
     identity("one", "2026-03-10T12:00:00Z"),
     identity("two", "2026-03-11T12:00:00Z"),
   );
+});
+
+test("resolves event overrides from the event palette independently of the calendar color", async (t) => {
+  const base = {
+    id: "one",
+    start: { date: "2026-03-03" },
+    end: { date: "2026-03-04" },
+  };
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/colors")) {
+      return Response.json({
+        event: { "2": { background: "#abCDef" }, "3": { background: "red" } },
+        calendar: { "2": { background: "#000000" } },
+      });
+    }
+    assert(url.searchParams.get("fields")?.includes("colorId"));
+    return Response.json({
+      items: [{ ...base, colorId: "2" }],
+      nextSyncToken: "next",
+    });
+  });
+  const colors = await eventPalette("test");
+  for await (const page of eventPages("test", "family", "", window, colors)) {
+    assert.equal(page.items[0].color, "#abcdef");
+    assert.equal(page.items[0].event.item.key, "one");
+  }
+  for (const colorId of ["3", "unknown", undefined]) {
+    assert.equal(
+      coloredItem({ ...base, colorId }, "UTC", window, colors).color,
+      "",
+    );
+  }
+  const same = coloredItem({ ...base, colorId: "2" }, "UTC", window, colors);
+  assert.deepEqual(same.event, timedItem(base, "UTC", window));
 });
