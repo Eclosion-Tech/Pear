@@ -5,22 +5,21 @@ import { useRouter } from "next/navigation";
 import { useTable } from "spacetimedb/react";
 import { tables } from "@/src/module_bindings";
 import { useLegacyPageContent } from "@/src/hooks/useLegacyPageContent";
-import { useUpdatePageTitle, useUpdatePageIcon, useDeletePageSubtree } from "@/src/hooks/usePages";
+import { useUpdatePageTitle, useDeletePageSubtree } from "@/src/hooks/usePages";
 import type { PageRow } from "@/src/hooks/usePages";
-import { EmojiPicker } from "./EmojiPicker";
+import { PageHeader } from "./PageHeader";
 import { PageListenButton, PageReadAloud } from "./PageReadAloud";
 import { PageEditorSurface } from "./PageEditorSurface";
 import { PageMoreMenu } from "./PageMoreMenu";
 import { PageAccessMenu } from "./PageAccessMenu";
 import { PageHistoryPanel } from "./PageHistoryPanel";
 import { PagePropertiesPanel } from "./PagePropertiesPanel";
-import { Breadcrumb } from "./Breadcrumb";
 import { useDatabaseSchema, usePropertyDefinitions } from "@/src/hooks/useDatabase";
 import { clearIdbCache, clearIdbCacheForPage } from "@/src/lib/spacetime";
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
 import { pageAncestors } from "@/src/hooks/usePages";
 import { useWorkspaceAiPanel } from "@/src/components/WorkspaceShell";
-import { usePageWidth, usePageCompositionLayout } from "@/src/hooks/usePageCompositionLayout";
+import { usePageWidth, usePageCompositionLayout, usePageHeader } from "@/src/hooks/usePageCompositionLayout";
 
 import { trackPageScroll } from "@/src/lib/pageScrollRestoration";
 
@@ -38,10 +37,8 @@ export function DocPage({ page }: DocPageProps) {
   const aiPanel = useWorkspaceAiPanel();
   const router = useRouter();
   const updateTitle = useUpdatePageTitle();
-  const updatePageIcon = useUpdatePageIcon();
   const deletePage = useDeletePageSubtree();
-  const iconButtonRef = useRef<HTMLButtonElement>(null);
-  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const header = usePageHeader(idbNamespace, page.id);
   const [width, setWidth] = usePageWidth(idbNamespace, page.id);
   const [readerPage, setReaderPage] = useState<bigint | null>(null);
   const readerOpen = readerPage === page.id;
@@ -94,40 +91,52 @@ export function DocPage({ page }: DocPageProps) {
         data-pear-page-scroll={String(page.id)}
         className={`min-w-0 flex-1 flex-col overflow-y-auto lg:flex ${historyOpen ? "hidden" : "flex"}`}
       >
-      <div className={`mx-auto w-full min-w-0 flex-1 px-4 pt-4 pb-24 md:pt-16 ${width === "full" ? "md:pl-24 md:pr-8 md:[&>[data-undo-surface]>.pulp-composition>.pulp-composition-editor]:-ml-20" : "max-w-3xl md:px-8"}`}>
-        <Breadcrumb ancestors={ancestors} currentTitle={title} />
-        <div className="flex flex-wrap items-center gap-1 mb-4 md:flex-nowrap md:gap-3 md:mb-6">
-          <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:flex-1 md:gap-3">
-            <button
-              ref={iconButtonRef}
-              type="button"
-              onClick={() => setEmojiPickerOpen((o) => !o)}
-              className="shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-2xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-              title="Change icon"
-            >
-              {page.icon ?? "📄"}
-            </button>
-            {emojiPickerOpen && (
-              <EmojiPicker
-                anchorRef={iconButtonRef}
-                currentIcon={page.icon != null ? page.icon : undefined}
-                onSelect={(emoji) => { updatePageIcon({ pageId: page.id, icon: emoji ?? "" }); setEmojiPickerOpen(false); }}
-                onClose={() => setEmojiPickerOpen(false)}
-              />
-            )}
-            <input
-              className="min-w-0 flex-1 text-2xl md:text-4xl font-bold text-neutral-900 dark:text-white bg-transparent outline-none placeholder:text-neutral-300 dark:placeholder:text-neutral-700"
-              aria-label="Page title"
-              value={title}
-              onChange={(e) => handleTitleChange(e.target.value)}
-              onFocus={() => { titleFocusedRef.current = true; }}
-              onBlur={() => {
-                titleFocusedRef.current = false;
-                setTitle(page.title);
-              }}
-              placeholder="Untitled"
+      <div className={`mx-auto w-full min-w-0 flex-1 px-4 pb-24 ${header.compact ? "pt-1" : "pt-4 md:pt-16"} ${width === "full" ? "md:pl-24 md:pr-8 md:[&>[data-undo-surface]>.pulp-composition>.pulp-composition-editor]:-ml-20" : "max-w-3xl md:px-8"}`}>
+        <PageHeader
+          key={`${idbNamespace}:${page.id}`}
+          page={page}
+          ancestors={ancestors}
+          title={title}
+          onTitleChange={handleTitleChange}
+          onTitleFocus={() => { titleFocusedRef.current = true; }}
+          onTitleBlur={() => {
+            titleFocusedRef.current = false;
+            setTitle(page.title);
+          }}
+          compact={header.compact}
+          menu={
+            <PageMoreMenu
+              pageHeader={header}
+              fullWidth={width === "full"}
+              onToggleFullWidth={() => setWidth(width === "full" ? "standard" : "full")}
+              compositionLayout={{ layout, onLayoutChange }}
+              items={[
+                {
+                  label: "Clear cache for this page",
+                  onClick: async () => {
+                    await clearIdbCacheForPage(page.id, idbNamespace);
+                    window.location.reload();
+                  },
+                },
+                {
+                  label: "Clear cache for workspace",
+                  onClick: async () => {
+                    await clearIdbCache(idbNamespace);
+                    window.location.reload();
+                  },
+                },
+                {
+                  label: "Move to trash",
+                  onClick: () => {
+                    deletePage({ pageId: page.id });
+                    router.push("/workspace");
+                  },
+                  destructive: true,
+                },
+              ]}
             />
-          </div>
+          }
+        >
           <PageListenButton
             open={readerOpen}
             onClick={() => setReaderPage(readerOpen ? null : page.id)}
@@ -162,36 +171,7 @@ export function DocPage({ page }: DocPageProps) {
             </svg>
           </button>
           <PageAccessMenu key={String(page.id)} pageId={page.id} />
-          <PageMoreMenu
-            fullWidth={width === "full"}
-            onToggleFullWidth={() => setWidth(width === "full" ? "standard" : "full")}
-            compositionLayout={{ layout, onLayoutChange }}
-            items={[
-              {
-                label: "Clear cache for this page",
-                onClick: async () => {
-                  await clearIdbCacheForPage(page.id, idbNamespace);
-                  window.location.reload();
-                },
-              },
-              {
-                label: "Clear cache for workspace",
-                onClick: async () => {
-                  await clearIdbCache(idbNamespace);
-                  window.location.reload();
-                },
-              },
-              {
-                label: "Move to trash",
-                onClick: () => {
-                  deletePage({ pageId: page.id });
-                  router.push("/workspace");
-                },
-                destructive: true,
-              },
-            ]}
-          />
-        </div>
+        </PageHeader>
         {readerOpen && <PageReadAloud key={String(page.id)} page={page} parentPage={parentPage} editorRef={editorRef} onClose={() => setReaderPage(null)} />}
         {parentIsDatabase && parentPage && <RowProperties pageId={page.id} databaseId={parentPage.id} />}
         {/*
