@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { columns, range, step, groupOccurrences } from "./schedule";
+import {
+  canEditGoogleCalendar,
+  columns,
+  range,
+  step,
+  groupOccurrences,
+} from "./schedule";
 const day = 86400000;
+it("allows editing only on the selected, active, writable calendar", () => {
+  const account = { id: 1n, enabled: true, readOnly: false };
+  const sources = [
+    { id: 1n, writable: true },
+    { id: 2n, writable: false },
+  ];
+  expect(canEditGoogleCalendar(account, sources)).toBe(true);
+  expect(canEditGoogleCalendar({ ...account, readOnly: true }, sources)).toBe(
+    false,
+  );
+  expect(canEditGoogleCalendar({ ...account, enabled: false }, sources)).toBe(
+    false,
+  );
+  expect(canEditGoogleCalendar({ ...account, id: 2n }, sources)).toBe(false);
+  expect(canEditGoogleCalendar(account, [])).toBe(false);
+  expect(canEditGoogleCalendar(undefined, sources)).toBe(false);
+});
+
 describe("calendar navigation", () => {
   it("keeps a day within short months and weeks across a year boundary", () => {
     expect(step(Date.UTC(2026, 0, 31), "Month", 1)).toBe(Date.UTC(2026, 1, 28));

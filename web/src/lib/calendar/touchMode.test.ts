@@ -30,20 +30,19 @@ vi.mock("spacetimedb/react", () => ({
 }));
 vi.mock("@/src/module_bindings", () => ({
   reducers: {},
-  tables: { calendar_slot: "slot", calendar_source: "source", calendar_event_color: "eventColor" },
-}));
-vi.mock("@/src/hooks/useCalendarSources", () => ({
-  useCalendarPages: () => ({
-    ready: true,
-    rows: [{ id: 1n, title: "Family" }],
-  }),
-  useCalendarAccounts: () => ({
-    ready: true,
-    rows: [{ id: 10n, pageId: 1n, enabled: true }],
-  }),
+  tables: {
+    calendar_slot: "slot",
+    calendar_source: "source",
+    calendar_event_color: "eventColor",
+    google_calendar_connection: "connection",
+    calendar_read_only: "readOnly",
+    page: "page",
+  },
 }));
 vi.mock("@/src/hooks/useScopedTable", () => ({
   useScopedTable: (key: string) => {
+    if (key === "page") return { ready: true, rows: [{ id: 1n, title: "Family" }] };
+    if (key === "connection") return { ready: true, rows: [{ id: 10n, pageId: 1n, enabled: true }] };
     if (key === "eventColor") return { ready: true, rows: colorRows.slice() };
     if (key === "source") return { ready: true, rows: [{ id: 10n, writable: true, color: "#445566" }] };
     const start = BigInt(new Date().setHours(9, 0, 0, 0));
@@ -226,11 +225,11 @@ it("creates one event on the selected Google calendar only after confirmation", 
 
 function scheduleFixture() {
   const send = vi.fn(async () => {});
-  function show(readOnly = false, etag = "v1", changes: unknown[] = []) {
+  function show(readOnly = false, etag = "v1", changes: unknown[] = [], writable = true) {
     const schedule = {
       ready: true,
-      accounts: [{ id: 10n, enabled: true, label: "Family" }],
-      sources: [{ id: 10n, writable: !readOnly }],
+      accounts: [{ id: 10n, enabled: true, label: "Family", readOnly }],
+      sources: [{ id: 10n, writable }],
       changes,
       send,
     } as unknown as Schedule;
@@ -299,9 +298,22 @@ it("moves the same event, cancels without writing and gates Undo on the saved ve
   expect(host.textContent).not.toContain("Undo");
 });
 
+it("closes the touch editor and blocks Undo when a writable calendar becomes read-only in Pear", () => {
+  localStorage.setItem("pear:display-mode", "touch");
+  const { show, send } = scheduleFixture();
+  show();
+  click("Edit time");
+  click("+15 min");
+  show(true, "v1", [{ pageId: 2n, status: "Saved", savedEtag: "v1" }]);
+  expect(host.textContent).toContain("read-only");
+  expect(host.textContent).not.toContain("Save to Google");
+  expect(host.textContent).not.toContain("Undo");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("does not allow edits to read-only, pending or stale copies", () => {
   const { show, send } = scheduleFixture();
-  show(true);
+  show(false, "v1", [], false);
   expect(host.textContent).toContain("read-only");
   expect(host.textContent).not.toContain("Edit time");
   show(false, "v1", [{ pageId: 2n, status: "Pending" }]);

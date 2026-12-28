@@ -16,7 +16,10 @@ import type {
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
 import { authorize, takeGrant } from "@/src/lib/calendar/oauth";
 import { encryptWorkerCredential } from "@/src/lib/api-endpoint/credential-envelope";
-import { useCalendarAccounts } from "@/src/hooks/useCalendarSources";
+import {
+  useCalendarAccess,
+  useCalendarAccounts,
+} from "@/src/hooks/useCalendarSources";
 import { useScopedTable } from "@/src/hooks/useScopedTable";
 
 const button =
@@ -54,11 +57,16 @@ function CalendarSettings({
     () => true,
   );
   const { rows: accounts, ready: accountsReady } = useCalendarAccounts();
+  const { rows: sources } = useCalendarAccess();
+  const googleReadOnly = new Set(
+    sources.filter((source) => !source.writable).map((source) => source.id),
+  );
   const { getConnection } = useSpacetimeDB();
   const connect = useReducer(reducers.connectGoogleCalendar);
   const select = useReducer(reducers.selectGoogleCalendars);
   const browse = useReducer(reducers.browseGoogleCalendars);
   const setEnabled = useReducer(reducers.setGoogleCalendarEnabled);
+  const setReadOnly = useReducer(reducers.setGoogleCalendarReadOnly);
   const remove = useReducer(reducers.disconnectGoogleCalendar);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,9 +100,11 @@ function CalendarSettings({
     setError("");
     try {
       await fn();
-    } catch {
+    } catch (cause) {
       setError(
-        "Could not save the calendar connection. Check your workspace connection and try again.",
+        String(cause).includes("pending Google Calendar changes")
+          ? "Wait for pending changes to sync before turning on read-only mode."
+          : "Could not save the calendar connection. Check your workspace connection and try again.",
       );
     } finally {
       setBusy(false);
@@ -158,9 +168,13 @@ function CalendarSettings({
     <section className="space-y-4">
       <h2 className="text-lg font-semibold">Google Calendar</h2>
       <p className="text-sm text-neutral-500">
-        Choose calendars to import into a private Pear database. You and
-        workspace administrators can read it. Sharing the database gives others
-        access to the imported events.
+        Pear asks Google for permission to create and edit events. You can make
+        each calendar read-only after importing it.
+      </p>
+      <p className="text-sm text-neutral-500">
+        Each calendar gets a private database that you and workspace
+        administrators can read. Sharing the database gives others access to the
+        imported events.
       </p>
       {error && (
         <p role="alert" className="text-sm text-red-600">
@@ -169,8 +183,8 @@ function CalendarSettings({
       )}
       {recoveryPage && accountsReady && !ownsRecoveryPage && (
         <p className="text-sm">
-          This session does not own the original connection. Connect with
-          editing to import your own copy, then select that database in your
+          This session does not own the original connection. Connect Google
+          Calendar to import your own copy, then select that database in your
           combined view’s Sources.
         </p>
       )}
@@ -179,29 +193,15 @@ function CalendarSettings({
           Google Calendar hasn’t been configured for this workspace address.
         </p>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          <button
-            className={button}
-            disabled={!canAuthorize}
-            onClick={() =>
-              void act(() => authorize(host.clientId, principal, workspace))
-            }
-          >
-            Connect Google Calendar
-          </button>
-          <button
-            className={button}
-            disabled={!canAuthorize}
-            onClick={() =>
-              host &&
-              void act(() =>
-                authorize(host.clientId, principal, workspace, true),
-              )
-            }
-          >
-            Connect with editing
-          </button>
-        </div>
+        <button
+          className={button}
+          disabled={!canAuthorize}
+          onClick={() =>
+            void act(() => authorize(host.clientId, principal, workspace))
+          }
+        >
+          Connect Google Calendar
+        </button>
       )}
       {accounts.map((a) => (
         <div key={String(a.id)} className="space-y-2 rounded-lg border p-4">
@@ -211,6 +211,32 @@ function CalendarSettings({
             {a.lastSyncAt &&
               " · Last synced " + a.lastSyncAt.toDate().toLocaleString()}
           </p>
+          {a.pageId && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  aria-label={`Read-only for ${a.label || "Google Calendar"}`}
+                  aria-describedby={`calendar-access-${a.id}`}
+                  checked={a.readOnly || googleReadOnly.has(a.id)}
+                  disabled={busy || !accountsReady || googleReadOnly.has(a.id)}
+                  onChange={(event) => {
+                    const readOnly = event.currentTarget.checked;
+                    void act(() => setReadOnly({ id: a.id, readOnly }));
+                  }}
+                />
+                Read-only
+              </label>
+              <p
+                id={`calendar-access-${a.id}`}
+                className="text-sm text-neutral-500"
+              >
+                {googleReadOnly.has(a.id)
+                  ? "Google allows viewing only. If you have edit access, use Re-sync permissions."
+                  : "Keep importing events without sending changes from Pear to Google."}
+              </p>
+            </div>
+          )}
           {a.pageId && host && (
             <div className="flex gap-2">
               <button
@@ -225,7 +251,7 @@ function CalendarSettings({
                 disabled={!canAuthorize}
                 onClick={() =>
                   void act(() =>
-                    authorize(host.clientId, principal, workspace, true, a.id),
+                    authorize(host.clientId, principal, workspace, a.id),
                   )
                 }
               >
