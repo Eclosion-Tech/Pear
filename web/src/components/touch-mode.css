@@ -1,5 +1,6 @@
 /* Scope targets to workspace navigation and calendar surfaces. The row and
    event dialogs are portals, so they carry the display preference too. */
+[data-pear-display="touch"] [data-compact-header] > div > button,
 [data-pear-display="touch"] [data-page-options] {
   display: grid;
   place-items: center;

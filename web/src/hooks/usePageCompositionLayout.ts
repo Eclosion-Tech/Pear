@@ -25,3 +25,11 @@ export function usePageCompositionLayout(namespace: string, pageId: bigint) {
 export function usePageWidth(namespace: string, pageId: bigint) {
   return usePagePreference(`pear:${namespace}:page:${pageId}:width`, "standard", "full");
 }
+
+export function usePageHeader(namespace: string, pageId: bigint) {
+  const [header, setHeader] = usePagePreference(`pear:${namespace}:page:${pageId}:header`, "standard", "compact");
+  return {
+    compact: header === "compact",
+    onToggle: () => setHeader(header === "compact" ? "standard" : "compact"),
+  };
+}
