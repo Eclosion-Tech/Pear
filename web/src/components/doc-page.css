@@ -1,0 +1,49 @@
+@media (min-width: 768px) {
+  /* Give the title and blocks the same left edge. Continuous layout also
+     needs a column for the source marker beside the block controls. */
+  [data-full-width-doc] {
+    --doc-gutter: 3rem;
+    padding-left: var(--doc-gutter);
+  }
+
+  [data-full-width-doc="continuous"] {
+    --doc-gutter: 5rem;
+  }
+
+  [data-full-width-doc] .pulp-composition-editor {
+    margin-left: calc(-1 * var(--doc-gutter));
+    padding-left: var(--doc-gutter);
+  }
+
+  /* A collapsed sidebar needs room for just its toggle. Share the gutter
+     with it and keep the compact title above scrolling block controls. */
+  #workspace-navigation + [data-collapsed="true"]:has(~ main [data-full-width-doc] > [data-compact-header]) {
+    width: 0;
+  }
+
+  #workspace-navigation + [data-collapsed="true"]:has(~ main [data-full-width-doc] > [data-compact-header]) > button {
+    top: 1.625rem;
+    left: 1.5rem;
+    transform: translate(-50%, -50%);
+    z-index: 32;
+  }
+
+  #workspace-navigation + [data-collapsed="true"] ~ main [data-pear-page-scroll]:has([data-full-width-doc] > [data-compact-header]) {
+    scroll-padding-top: 3rem;
+  }
+
+  #workspace-navigation + [data-collapsed="true"] ~ main [data-full-width-doc] > [data-compact-header] {
+    position: sticky;
+    top: 0;
+    z-index: 31;
+    margin-left: calc(-1 * var(--doc-gutter));
+    padding-left: var(--doc-gutter);
+    margin-right: -3rem;
+    padding-right: 3rem;
+    background: white;
+  }
+
+  .dark #workspace-navigation + [data-collapsed="true"] ~ main [data-full-width-doc] > [data-compact-header] {
+    background: #0a0a0a;
+  }
+}

@@ -158,6 +158,7 @@ export function ContainerRenderer({ node, def, tree, children }: BlockRendererPr
       header={
         isRoot ? undefined : (
           <div
+            data-container-controls={!isEmpty || undefined}
             className="pointer-events-none absolute left-2 top-1.5 z-[1] flex items-center gap-2
                        opacity-0 transition-opacity duration-100
                        group-hover/container:opacity-100

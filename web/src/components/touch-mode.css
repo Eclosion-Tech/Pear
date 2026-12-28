@@ -1,3 +1,53 @@
+/* Use the existing gutter without hover. Stack two 44px targets on tall
+   blocks; short lines fit one row, so the actions sit side by side. */
+[data-pear-display="touch"] [data-block-chrome]:has(> [data-block-gutter]) {
+  min-height: 44px;
+}
+
+[data-pear-display="touch"] [data-block-chrome] > [data-block-gutter] {
+  display: grid;
+  width: 3rem;
+  grid-template-rows: repeat(auto-fit, 44px);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  column-gap: 0;
+  padding-top: 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+[data-pear-display="touch"] :is([data-block-gutter], [data-container-controls]) button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  max-width: 100%;
+  height: 44px;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+/* Nested containers put their own actions above their children's gutters. */
+[data-pear-display="touch"] .group\/container:has(> [data-container-controls]) {
+  padding-top: 3rem;
+}
+
+[data-pear-display="touch"] [data-container-controls] {
+  top: 2px;
+  opacity: 1;
+}
+
+[data-pear-display="touch"] :is([data-block-gutter], [data-container-controls]) button svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Only the grip captures a drag. Swiping the block itself still scrolls. */
+[data-pear-display="touch"] :is([data-block-gutter], [data-container-controls]) [aria-haspopup="menu"] {
+  touch-action: none;
+}
+
 /* Scope targets to workspace navigation and calendar surfaces. The row and
    event dialogs are portals, so they carry the display preference too. */
 [data-pear-display="touch"] [data-compact-header] > div > button,
