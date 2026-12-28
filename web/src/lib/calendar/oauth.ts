@@ -1,6 +1,6 @@
 export const callbackPath = "/integrations/google-calendar/callback";
 export const storageKey = "pear:google-calendar:oauth";
-const scopes = ["calendar.calendarlist.readonly", "calendar.events.readonly"]
+const scopes = ["calendar.calendarlist.readonly", "calendar.events"]
   .map((s) => "https://www.googleapis.com/auth/" + s)
   .join(" ");
 
@@ -34,7 +34,6 @@ export async function authorize(
   clientId: string,
   principal: string,
   workspace: string,
-  editing = false,
   refreshConnectionId?: bigint,
 ) {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
@@ -67,9 +66,7 @@ export async function authorize(
     response_type: "code",
     access_type: "offline",
     prompt: "consent select_account",
-    scope: editing
-      ? scopes.replace("calendar.events.readonly", "calendar.events")
-      : scopes,
+    scope: scopes,
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",

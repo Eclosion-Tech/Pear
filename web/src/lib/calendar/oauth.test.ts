@@ -3,11 +3,7 @@ import { runInNewContext } from "node:vm";
 import { authorize, storageKey, takeGrant } from "./oauth";
 import { calendarCallback } from "./callback";
 afterEach(() => vi.unstubAllGlobals());
-async function flow(
-  editing = false,
-  target?: bigint,
-  search = "?section=calendar",
-) {
+async function flow(target?: bigint, search = "?section=calendar") {
   const values = new Map<string, string>();
   const store = {
     getItem: (k: string) => values.get(k) ?? null,
@@ -23,7 +19,7 @@ async function flow(
   };
   vi.stubGlobal("location", loc);
   vi.stubGlobal("sessionStorage", store);
-  await authorize("client", "owner", "workspace", editing, target);
+  await authorize("client", "owner", "workspace", target);
   const auth = new URL(loc.assign.mock.calls[0][0]);
   const response = calendarCallback();
   expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
@@ -46,12 +42,10 @@ async function flow(
 test("OAuth returns once to the initiating workspace with its original verifier", async () => {
   const { auth, loc, callback } = await flow();
   expect(auth.searchParams.get("access_type")).toBe("offline");
-  expect(
-    auth.searchParams
-      .get("scope")
-      ?.split(" ")
-      .every((s) => s.endsWith(".readonly")),
-  ).toBe(true);
+  expect(auth.searchParams.get("scope")?.split(" ")).toEqual([
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+  ]);
   callback(auth.searchParams.get("state")!);
   expect(loc.replace).toHaveBeenCalledWith(
     "http://localhost:3001/workspace/test/settings?section=calendar",
@@ -76,9 +70,8 @@ test("foreign state and a changed workspace cannot consume a Google grant", asyn
   expect(store.getItem(storageKey)).toBeNull();
 });
 
-test("editing consent returns to the selected connection and drops a stale picker", async () => {
+test("permission refresh returns to the selected connection and drops a stale picker", async () => {
   const { auth, loc, callback } = await flow(
-    true,
     42n,
     "?section=calendar&calendarPage=7&refreshCalendar=12&calendarPicker=11",
   );
@@ -94,7 +87,6 @@ test("editing consent returns to the selected connection and drops a stale picke
 
 test("a fresh connection clears a previous permission refresh", async () => {
   const { auth, loc, callback } = await flow(
-    true,
     undefined,
     "?section=calendar&refreshCalendar=12&calendarPicker=11",
   );

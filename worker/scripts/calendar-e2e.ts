@@ -1,4 +1,7 @@
-/** Disposable local database test; never targets a deployed workspace. */
+/**
+ * Disposable local database test. Set CALENDAR_TEST_UPGRADE_FROM_WASM to
+ * seed events on a previous color-capable module before upgrading in place.
+ */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { HttpStdbTransport } from "../../web/src/lib/api-endpoint/http-transport.js";
@@ -13,7 +16,9 @@ assert(
 const name = `pear-calendar-e2e-${Date.now()}`;
 const url = `${base}/v1/database/${name}`;
 // Deleting even a disposable database can crash the entire SpacetimeDB 2.0.3 host.
-const preview = await fetch(`${base}/v1/database/pear-calendar-preview/identity`);
+const preview = await fetch(
+  `${base}/v1/database/pear-calendar-preview/identity`,
+);
 assert.equal(
   preview.status,
   404,
@@ -63,10 +68,11 @@ try {
         import.meta.url,
       ),
   );
+  const baseline = process.env.CALENDAR_TEST_UPGRADE_FROM_WASM;
   const result = await fetch(url, {
     method: "PUT",
     headers: { Authorization: `Bearer ${publisherIdentity.token}` },
-    body: wasm,
+    body: baseline ? await readFile(baseline) : wasm,
   });
   assert(result.ok, await result.text());
   const owner = await actor(),
@@ -260,6 +266,12 @@ try {
   await assert.rejects(
     other.call("select_google_calendar", [c.id, "personal"]),
   );
+  if (!baseline) {
+    await assert.rejects(
+      owner.call("set_google_calendar_read_only", [c.id, true]),
+      /Select a calendar first/,
+    );
+  }
   await assert.rejects(owner.sql("SELECT * FROM google_calendar_secret"));
   await owner.call("select_google_calendars", [c.id, ["personal", "test"]]);
   await until(
@@ -373,6 +385,53 @@ try {
     note.id,
     JSON.stringify({ fixtureNote: "Bring the agenda" }),
   ]);
+  // A hosted workspace may already have a read-only preference. Older
+  // self-hosted workspaces gain the table during this upgrade.
+  if (baseline) {
+    runner?.stop();
+    const headers = { Authorization: `Bearer ${publisherIdentity.token}` };
+    const oldSchema = await realFetch(url + "/schema?version=9", { headers });
+    assert(oldSchema.ok, "missing baseline schema");
+    const hadPreference = (await oldSchema.text()).includes("calendar_read_only");
+    if (hadPreference) {
+      await owner.call("set_google_calendar_read_only", [c.id, true]);
+    }
+    const preview = await realFetch(url + "/pre_publish", {
+      method: "POST",
+      headers,
+      body: wasm,
+    });
+    assert(preview.ok, "upgrade preview failed");
+    const { AutoMigrate: plan } = (await preview.json()) as {
+      AutoMigrate?: { break_clients: boolean; token?: string };
+    };
+    assert(plan, "upgrade must support automatic migration");
+    // Mirror Cloud's two-step publish for automatic migrations on this
+    // disposable local DB. Even a visibility filter can flag a reconnect.
+    let suffix = "";
+    if (plan.break_clients) {
+      assert(plan.token, "missing migration token");
+      suffix = `?policy=BreakClients&token=${encodeURIComponent(plan.token)}`;
+    }
+    const update = await realFetch(url + suffix, {
+      method: "PUT",
+      headers,
+      body: wasm,
+    });
+    assert(update.ok, await update.text());
+    assert.deepEqual(
+      await owner.sql("SELECT id FROM calendar_read_only"),
+      hadPreference ? [{ id: c.id }] : [],
+    );
+    assert.deepEqual(
+      new Map((await colors()).map((row) => [row.page_id, row.color])),
+      initialColors,
+    );
+    assert.deepEqual(await readOverview(), { id: saved.id, config: changed });
+    console.log("PASS calendar upgrade", { hadPreference });
+  }
+  // Read-only is a local write restriction. Google updates still arrive.
+  await owner.call("set_google_calendar_read_only", [c.id, true]);
   phase = "delta";
   start();
   await until(
@@ -436,6 +495,16 @@ try {
   const [testCal] = await owner.sql<{ id: number }>(
     "SELECT id FROM google_calendar_connection WHERE calendar_id = 'test'",
   );
+  assert.deepEqual(
+    await owner.sql("SELECT id FROM calendar_read_only"),
+    [{ id: c.id }],
+    "sync preserves read-only on the selected calendar only",
+  );
+  assert.equal((await other.sql("SELECT * FROM calendar_read_only")).length, 0);
+  await owner.call("set_google_calendar_read_only", [c.id, false]);
+  await assert.rejects(
+    other.call("set_google_calendar_read_only", [testCal.id, true]),
+  );
   const key = "0123456789abcdef0123456789abcdef",
     from = Date.parse(month + "-14T13:00:00Z"),
     to = from + 3600000;
@@ -459,6 +528,18 @@ try {
       false,
     ]),
   );
+  await owner.call("set_google_calendar_read_only", [testCal.id, true]);
+  await assert.rejects(
+    owner.call("create_google_event", [
+      testCal.id,
+      key,
+      "Blocked",
+      from,
+      to,
+      false,
+    ]),
+  );
+  await owner.call("set_google_calendar_read_only", [testCal.id, false]);
   await owner.call("create_google_event", [
     testCal.id,
     key,
@@ -480,7 +561,16 @@ try {
   assert.equal((await other.sql("SELECT * FROM calendar_slot")).length, 0);
   const move = [slot.page_id, '"v1"', from + 1800000, to + 1800000];
   await assert.rejects(other.call("reschedule_google_event", move));
+  await owner.call("set_google_calendar_read_only", [testCal.id, true]);
+  await assert.rejects(owner.call("reschedule_google_event", move));
+  await owner.call("set_google_calendar_read_only", [testCal.id, false]);
+  runner?.stop();
   await owner.call("reschedule_google_event", move);
+  await assert.rejects(
+    owner.call("set_google_calendar_read_only", [testCal.id, true]),
+    /pending Google Calendar changes/,
+  );
+  start();
   await until(
     async () =>
       (
@@ -516,7 +606,9 @@ try {
     "saved undo",
   );
   assert.equal(Date.parse(testEvent!.start.dateTime), from);
+  await owner.call("set_google_calendar_read_only", [testCal.id, true]);
   await owner.call("disconnect_google_calendar", [testCal.id]);
+  assert.equal((await owner.sql("SELECT * FROM calendar_read_only")).length, 0);
   await owner.call("set_google_calendar_enabled", [c.id, false]);
   await assert.rejects(
     publisher.call("claim_google_calendar", [c.id, "paused"]),
