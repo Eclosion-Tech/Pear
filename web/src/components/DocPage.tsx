@@ -22,6 +22,7 @@ import { useWorkspaceAiPanel } from "@/src/components/WorkspaceShell";
 import { usePageWidth, usePageCompositionLayout, usePageHeader } from "@/src/hooks/usePageCompositionLayout";
 
 import { trackPageScroll } from "@/src/lib/pageScrollRestoration";
+import "./doc-page.css";
 
 interface DocPageProps {
   page: PageRow;
@@ -91,7 +92,10 @@ export function DocPage({ page }: DocPageProps) {
         data-pear-page-scroll={String(page.id)}
         className={`min-w-0 flex-1 flex-col overflow-y-auto lg:flex ${historyOpen ? "hidden" : "flex"}`}
       >
-      <div className={`mx-auto w-full min-w-0 flex-1 px-4 pb-24 ${header.compact ? "pt-1" : "pt-4 md:pt-16"} ${width === "full" ? "md:pl-24 md:pr-8 md:[&>[data-undo-surface]>.pulp-composition>.pulp-composition-editor]:-ml-20" : "max-w-3xl md:px-8"}`}>
+      <div
+        data-full-width-doc={width === "full" ? layout : undefined}
+        className={`mx-auto w-full min-w-0 flex-1 px-4 pb-24 ${header.compact ? "pt-1" : "pt-4 md:pt-16"} ${width === "full" ? "md:pr-12" : "max-w-3xl md:px-8"}`}
+      >
         <PageHeader
           key={`${idbNamespace}:${page.id}`}
           page={page}

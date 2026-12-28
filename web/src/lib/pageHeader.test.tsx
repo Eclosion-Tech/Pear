@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -31,7 +33,15 @@ vi.mock("../components/PageTemplatePicker", () => ({
   PageTemplatePicker: () => <button>New from page template</button>,
 }));
 vi.mock("../components/PageEditorSurface", () => ({
-  PageEditorSurface: () => <input aria-label="Embedded view" />,
+  PageEditorSurface: () => (
+    <div data-undo-surface>
+      <section className="pulp-composition">
+        <div className="pulp-composition-editor">
+          <input aria-label="Embedded view" />
+        </div>
+      </section>
+    </div>
+  ),
 }));
 vi.mock("../components/GridView", () => ({
   GridView: ({ calendarPage }: { calendarPage: { onActive: (active: boolean) => void } }) => (
@@ -110,6 +120,50 @@ it("remembers compact headers per page and workspace without resetting an embedd
   render("Doc", 2n);
   render("Doc");
   expect(title()).toBeNull();
+});
+
+function withPageStyles(name: string, verify: () => void) {
+  const sheet = document.createElement("style");
+  sheet.textContent = readFileSync(resolve(__dirname, "../components", name), "utf8");
+  document.head.append(sheet);
+  try {
+    verify();
+  } finally {
+    sheet.remove();
+  }
+}
+
+it("shares the full-width page inset with the editor through the reader wrapper", () => {
+  withPageStyles("doc-page.css", () => {
+    render("Doc");
+    const body = host.querySelector<HTMLElement>(".pulp-composition-editor")!;
+    click("More options");
+    click("Full width");
+    toggle();
+    expect(getComputedStyle(body).paddingLeft).toBe("48px");
+    expect(getComputedStyle(body).marginLeft).toBe("calc(-1 * 48px)");
+    click("More options");
+    click("Continuous");
+    expect(getComputedStyle(body).paddingLeft).toBe("80px");
+    expect(host.querySelector(".pulp-composition-editor")).toBe(body);
+  });
+});
+
+it("shows editable block controls without hover only in Touch mode", () => {
+  withPageStyles("touch-mode.css", () => {
+    host.innerHTML = `
+      <style>.idle { opacity: 0; pointer-events: none; }</style>
+      <div data-block-chrome>
+        <div data-block-gutter class="idle"><button>+</button><button aria-haspopup="menu">Grip</button></div>
+      </div>`;
+    const gutter = host.querySelector<HTMLElement>("[data-block-gutter]")!;
+    host.dataset.pearDisplay = "touch";
+    expect(getComputedStyle(gutter).opacity).toBe("1");
+    expect(getComputedStyle(gutter).pointerEvents).toBe("auto");
+    host.dataset.pearDisplay = "standard";
+    expect(getComputedStyle(gutter).opacity).toBe("0");
+    expect(getComputedStyle(gutter).pointerEvents).toBe("none");
+  });
 });
 
 it("keeps database templates available and leaves the standalone calendar in charge of its own header", () => {
