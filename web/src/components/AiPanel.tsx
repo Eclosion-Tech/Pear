@@ -1866,6 +1866,7 @@ function ConversationThread({
               ? "border-blue-400 bg-blue-50/50 dark:bg-blue-950/20"
               : "border-neutral-200 dark:border-neutral-800"
           }`}
+          data-page-drop
           onDragOver={(e) => {
             e.preventDefault();
             setDragOver(true);

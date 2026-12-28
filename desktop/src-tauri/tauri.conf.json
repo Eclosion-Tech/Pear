@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "dragDropEnabled": false,
         "title": "Pear",
         "url": "index.html",
         "width": 1280,
