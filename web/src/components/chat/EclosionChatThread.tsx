@@ -315,6 +315,7 @@ export function EclosionChatThread({
   return (
     <div
       className="relative h-full"
+      data-page-drop
       onDragOver={(event) => {
         if (!acceptsDrop(event.dataTransfer.types)) return;
         event.preventDefault();

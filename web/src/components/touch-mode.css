@@ -82,6 +82,8 @@
 [data-pear-display="touch"]
   :is(
     #workspace-navigation button:not(:disabled),
+    /* Keep leaf icons aligned with folders at the same nesting depth. */
+    #workspace-navigation [data-sidebar-page] > button:disabled,
     button[aria-controls="workspace-navigation"],
     [data-workspace-calendar] button:not([data-calendar-entry]),
     [data-event-schedule] button

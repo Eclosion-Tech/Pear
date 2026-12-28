@@ -1,9 +1,8 @@
 "use client";
 
 import { blockReferenceHref } from "@/src/lib/blockReferenceLink";
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useRouter, usePathname } from "next/navigation";
-import { useDisplayMode } from "./DisplayMode";
 import { useTheme } from "next-themes";
 import {
   usePages,
@@ -28,14 +27,7 @@ import { measureDelivery, recordMount } from "@/src/lib/repeater/paintMetrics";
 import type { PageRow } from "@/src/hooks/usePages";
 import { filterNavVisiblePages } from "@/src/hooks/usePages";
 import { useWorkspace } from "@/src/providers/WorkspaceProvider";
-import { PAGE_DRAG_MIME } from "@/src/lib/chatAttachments";
-
-// ─── Drag state shared across the whole sidebar ───────────────────────────────
-
-type DropTarget =
-  | { type: "before"; pageId: bigint }
-  | { type: "after"; pageId: bigint }
-  | { type: "into"; pageId: bigint };
+import { useSidebarDrag } from "./useSidebarDrag";
 
 // ─── Theme toggle ─────────────────────────────────────────────────────────────
 
@@ -66,15 +58,10 @@ interface SidebarItemProps {
   activeId: string | undefined;
   expandedIds: Set<string>;
   onToggleExpand: (id: string) => void;
-  draggingId: bigint | null;
-  dropTarget: DropTarget | null;
-  onDragStart: (id: bigint) => void;
-  onDragEnd: () => void;
-  onDrop: (target: DropTarget) => void;
+  drag: ReturnType<typeof useSidebarDrag>;
   onContextMenu: (e: React.MouseEvent, page: PageRow) => void;
   selectedIds: Set<string>;
   onItemClick: (e: React.MouseEvent, page: PageRow) => void;
-  router: ReturnType<typeof useRouter>;
   emojiPickerPageId: bigint | null;
   onOpenEmojiPicker: (pageId: bigint) => void;
   onCloseEmojiPicker: () => void;
@@ -88,27 +75,22 @@ function SidebarItem({
   activeId,
   expandedIds,
   onToggleExpand,
-  draggingId,
-  dropTarget,
-  onDragStart,
-  onDragEnd,
-  onDrop,
+  drag,
   onContextMenu,
   selectedIds,
   onItemClick,
-  router,
   emojiPickerPageId,
   onOpenEmojiPicker,
   onCloseEmojiPicker,
   updatePageIcon,
 }: SidebarItemProps) {
-  const { mode } = useDisplayMode();
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const id = String(page.id);
   const isActive = id === activeId;
   const isSelected = selectedIds.has(id);
   const isExpanded = expandedIds.has(id);
-  const isDragging = draggingId === page.id;
+  const isDragging = drag.draggingId === page.id;
+  const dragOver = !isDragging && drag.target?.pageId === page.id ? drag.target.type : null;
   const defaultIcon = page.pageType.tag === "Database" ? "📊" : "📄";
   const icon = page.icon ?? defaultIcon;
   const showEmojiPicker = emojiPickerPageId === page.id;
@@ -116,70 +98,15 @@ function SidebarItem({
   const children = childrenByParent.get(page.id) ?? NO_CHILD_PAGES;
   const hasChildren = children.length > 0;
 
-  // Drag-over state for the "drop into" highlight
-  const [dragOver, setDragOver] = useState<"before" | "into" | "after" | null>(null);
-
-  function handleDragOver(e: React.DragEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const y = e.clientY - rect.top;
-    const h = rect.height;
-    if (y < h * 0.25) {
-      setDragOver("before");
-      onDrop({ type: "before", pageId: page.id });
-    } else if (y > h * 0.75) {
-      setDragOver("after");
-      onDrop({ type: "after", pageId: page.id });
-    } else {
-      setDragOver("into");
-      onDrop({ type: "into", pageId: page.id });
-    }
-  }
-
-  function handleDragLeave(e: React.DragEvent) {
-    e.stopPropagation();
-    setDragOver(null);
-  }
-
-  function handleDrop(e: React.DragEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragOver(null);
-  }
-
-  const isDropTarget =
-    dropTarget !== null &&
-    ((dropTarget.type === "before" && dropTarget.pageId === page.id && dragOver === "before") ||
-      (dropTarget.type === "after" && dropTarget.pageId === page.id && dragOver === "after") ||
-      (dropTarget.type === "into" && dropTarget.pageId === page.id && dragOver === "into"));
-
   return (
     <div>
-      {/* Drop indicator: before */}
-      {dropTarget?.type === "before" && dropTarget.pageId === page.id && dragOver === "before" && (
-        <div className="h-0.5 mx-2 rounded bg-blue-500" />
-      )}
-
       <div
-        draggable={mode === "standard"}
-        onDragStart={(e) => {
-          e.stopPropagation();
-          // Also expose the page for external drop targets (e.g. the AI chat
-          // composer, which turns it into a context attachment).
-          e.dataTransfer.setData(
-            PAGE_DRAG_MIME,
-            JSON.stringify({ pageId: String(page.id), title: page.title }),
-          );
-          onDragStart(page.id);
-        }}
-        onDragEnd={onDragEnd}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
+        {...drag.rowProps(page)}
+        data-drop-position={dragOver ?? undefined}
         onContextMenu={(e) => onContextMenu(e, page)}
         style={{ paddingLeft: `${8 + depth * 12}px` }}
-        className={`group flex items-center gap-1 pr-2 py-1 rounded text-sm cursor-pointer select-none transition-colors ${
+        className={`group flex items-center gap-1 pr-2 py-1 rounded text-sm cursor-pointer select-none transition-colors
+          data-[drop-position=before]:shadow-[inset_0_2px_#3b82f6] data-[drop-position=after]:shadow-[inset_0_-2px_#3b82f6] ${
           isDragging ? "opacity-40" : ""
         } ${
           dragOver === "into"
@@ -244,14 +171,26 @@ function SidebarItem({
               onClose={onCloseEmojiPicker}
             />
           )}
-          <button type="button" className="min-w-0 flex-1 truncate text-left max-md:min-h-10">{page.title || "Untitled"}</button>
+          <button type="button" data-sidebar-title className="min-w-0 flex-1 truncate text-left max-md:min-h-10">{page.title || "Untitled"}</button>
         </div>
+        {drag.showGrip && (
+          <button
+            type="button"
+            data-sidebar-grip
+            aria-label={`Move ${page.title || "Untitled"}`}
+            title="Drag to move page"
+            style={{ touchAction: "none" }}
+            className="grid size-11 shrink-0 cursor-grab place-items-center rounded text-neutral-500 hover:bg-neutral-200 active:cursor-grabbing dark:hover:bg-neutral-800"
+            onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}
+          >
+            <svg aria-hidden="true" width="18" height="22" viewBox="0 0 18 22" fill="currentColor">
+              <circle cx="6" cy="5" r="1.6" /><circle cx="12" cy="5" r="1.6" />
+              <circle cx="6" cy="11" r="1.6" /><circle cx="12" cy="11" r="1.6" />
+              <circle cx="6" cy="17" r="1.6" /><circle cx="12" cy="17" r="1.6" />
+            </svg>
+          </button>
+        )}
       </div>
-
-      {/* Drop indicator: after */}
-      {dropTarget?.type === "after" && dropTarget.pageId === page.id && dragOver === "after" && (
-        <div className="h-0.5 mx-2 rounded bg-blue-500" />
-      )}
 
       {/* Children */}
       {isExpanded && hasChildren && (
@@ -265,15 +204,10 @@ function SidebarItem({
               activeId={activeId}
               expandedIds={expandedIds}
               onToggleExpand={onToggleExpand}
-              draggingId={draggingId}
-              dropTarget={dropTarget}
-              onDragStart={onDragStart}
-              onDragEnd={onDragEnd}
-              onDrop={onDrop}
+              drag={drag}
               onContextMenu={onContextMenu}
               selectedIds={selectedIds}
               onItemClick={onItemClick}
-              router={router}
               emojiPickerPageId={emojiPickerPageId}
               onOpenEmojiPicker={onOpenEmojiPicker}
               onCloseEmojiPicker={onCloseEmojiPicker}
@@ -367,7 +301,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   // visible tree order. Anchor is the last non-shift click.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
-  const [bulkError, setBulkError] = useState("");
+  const [sidebarError, setSidebarError] = useState("");
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -390,24 +324,35 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  // DnD state
-  const [draggingId, setDraggingId] = useState<bigint | null>(null);
-  const [dropTarget, setDropTargetState] = useState<DropTarget | null>(null);
-  // `dragover` fires ~60Hz with a fresh object each time; bail out when the
-  // target hasn't actually changed so dragging doesn't re-render the whole
-  // tree per frame.
-  const setDropTarget = useCallback((next: DropTarget | null) => {
-    setDropTargetState((prev) =>
-      prev === next ||
-      (prev != null &&
-        next != null &&
-        prev.type === next.type &&
-        prev.pageId === next.pageId)
-        ? prev
-        : next,
-    );
-  }, []);
-  const draggingIdRef = useRef<bigint | null>(null);
+  const drag = useSidebarDrag(async (id, target) => {
+    const destination = pagesById.get(target.pageId);
+    if (!destination || !pagesById.has(id)) return;
+    // Reject self and descendants for both nesting and sibling drops.
+    let ancestor: PageRow | undefined = destination;
+    while (ancestor) {
+      if (ancestor.id === id) return;
+      ancestor = ancestor.parentId == null ? undefined : pagesById.get(ancestor.parentId);
+    }
+
+    const into = target.type === "into";
+    const newParentId = into ? destination.id : destination.parentId;
+    let afterPageId: bigint | undefined;
+    if (target.type === "after") afterPageId = destination.id;
+    if (target.type === "before") {
+      const siblings = newParentId == null ? roots : childrenByParent.get(newParentId) ?? [];
+      const others = siblings.filter(p => p.id !== id);
+      const index = others.findIndex(p => p.id === destination.id);
+      afterPageId = others[index - 1]?.id;
+    }
+
+    setSidebarError("");
+    try {
+      await movePage({ pageId: id, newParentId, afterPageId });
+      if (into) setExpandedIds(previous => new Set(previous).add(String(destination.id)));
+    } catch (error) {
+      setSidebarError(error instanceof Error ? error.message : String(error));
+    }
+  });
 
   // Wait for the ancestry on deep links. Editing or syncing a sibling should
   // never re-open a branch the user just closed.
@@ -525,12 +470,12 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       return true;
     });
     setIsBulkDeleting(true);
-    setBulkError("");
+    setSidebarError("");
     try {
       await deleteSelectedPages({ pageIds: topLevel.map(p => p.id), includeDescendants: true });
       clearSelection();
     } catch (error) {
-      setBulkError(error instanceof Error ? error.message : String(error));
+      setSidebarError(error instanceof Error ? error.message : String(error));
     } finally {
       setIsBulkDeleting(false);
     }
@@ -596,62 +541,6 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     });
   }
 
-  // ── Drag-and-drop handlers ──────────────────────────────────────────────────
-
-  function handleDragStart(id: bigint) {
-    setDraggingId(id);
-    draggingIdRef.current = id;
-  }
-
-  function handleDragEnd() {
-    const dragId = draggingIdRef.current;
-    const target = dropTarget;
-
-    if (dragId !== null && target !== null) {
-      const dragPage = pages.find((p) => p.id === dragId);
-      if (!dragPage) return;
-
-      if (target.type === "into") {
-        // Reparent as last child of the target
-        const targetPage = pages.find((p) => p.id === target.pageId);
-        if (!targetPage || target.pageId === dragId) return;
-        // Guard against dropping into own descendant
-        if (isDescendant(target.pageId, dragId, pages)) return;
-        movePage({
-          pageId: dragId,
-          newParentId: target.pageId,
-          afterPageId: undefined,
-        });
-        setExpandedIds((prev) => new Set(prev).add(String(target.pageId)));
-      } else {
-        // Reorder: place before or after target sibling
-        const targetPage = pages.find((p) => p.id === target.pageId);
-        if (!targetPage || target.pageId === dragId) return;
-        const newParent = targetPage.parentId;
-        if (isDescendant(target.pageId, dragId, pages)) return;
-
-        // Find the sibling that comes before the insertion point
-        const siblings = pages
-          .filter((p) => p.parentId === newParent && p.deletedAt == null && p.id !== dragId)
-          .sort((a, b) => a.sortOrder - b.sortOrder);
-
-        let afterPageId: bigint | undefined;
-        if (target.type === "before") {
-          const idx = siblings.findIndex((p) => p.id === target.pageId);
-          afterPageId = idx > 0 ? siblings[idx - 1].id : undefined;
-        } else {
-          afterPageId = target.pageId;
-        }
-
-        movePage({ pageId: dragId, newParentId: newParent, afterPageId });
-      }
-    }
-
-    setDraggingId(null);
-    draggingIdRef.current = null;
-    setDropTarget(null);
-  }
-
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   useEffect(() => {
     try { setDesktopCollapsed(localStorage.getItem("pear:sidebar-collapsed") === "1"); }
@@ -677,7 +566,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       }}
       className={`min-h-0 w-full flex-1 flex-col bg-neutral-50 dark:bg-neutral-950 md:flex md:w-56 md:flex-none md:border-r md:border-neutral-200 dark:md:border-neutral-800 md:transition-[margin-left,visibility] md:duration-200 motion-reduce:transition-none ${desktopCollapsed ? "md:-ml-56 md:invisible" : ""} ${mobileOpen ? "flex" : "hidden"}`}
     >
-      {bulkError && <p role="alert" className="px-3 text-sm text-red-600">{bulkError}</p>}
+      {sidebarError && <p role="alert" className="px-3 text-sm text-red-600">{sidebarError}</p>}
       {/* Header */}
       <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
         <div className="flex items-center gap-2 md:pr-7">
@@ -717,7 +606,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
       </div>
 
       {/* Page tree */}
-      <nav className="flex-1 overflow-y-auto px-2 py-2">
+      <nav {...drag.navProps} className="flex-1 overflow-y-auto px-2 py-2">
         <WorkspaceComponentsButton/>
         {repeaterSidebar ? (
           // M3 flag — off by default. Renders the same page tree through the
@@ -742,15 +631,10 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
                 activeId={activeId}
                 expandedIds={expandedIds}
                 onToggleExpand={toggleExpand}
-                draggingId={draggingId}
-                dropTarget={dropTarget}
-                onDragStart={handleDragStart}
-                onDragEnd={handleDragEnd}
-                onDrop={setDropTarget}
+                drag={drag}
                 onContextMenu={handleContextMenu}
                 selectedIds={selectedIds}
                 onItemClick={handleItemClick}
-                router={router}
                 emojiPickerPageId={emojiPickerPageId}
                 onOpenEmojiPicker={setEmojiPickerPageId}
                 onCloseEmojiPicker={() => setEmojiPickerPageId(null)}
@@ -864,15 +748,4 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
     <QuickSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} onNavigate={onNavigate} />
     </>
   );
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function isDescendant(candidateId: bigint, ancestorId: bigint, pages: PageRow[]): boolean {
-  let cur = pages.find((p) => p.id === candidateId);
-  while (cur?.parentId != null) {
-    if (cur.parentId === ancestorId) return true;
-    cur = pages.find((p) => p.id === cur!.parentId);
-  }
-  return false;
 }
