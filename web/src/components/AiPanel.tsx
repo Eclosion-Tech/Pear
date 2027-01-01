@@ -39,10 +39,8 @@ import {
   type ConversationMessageRow,
   type ConversationAttachmentRow,
 } from "@/src/hooks/useConversations";
-import {
-  providerModels,
-  PRESET_BY_PROVIDER_NAME,
-} from "@/src/lib/aiUserApi";
+import { AiModelChoices } from "@/src/components/AiModelChoices";
+import { PRESET_BY_PROVIDER_NAME } from "@/src/lib/aiUserApi";
 import {
   PAGE_DRAG_MIME,
   newLocalId,
@@ -879,7 +877,7 @@ function ConversationModelSwitcher({
   const defaultModel = aiUser.modelName;
   const override = conversation.modelOverride ?? undefined;
   const effective = override ?? defaultModel;
-  const catalog = providerModels(PRESET_BY_PROVIDER_NAME[aiUser.providerName] ?? "Ollama");
+  const provider = PRESET_BY_PROVIDER_NAME[aiUser.providerName] ?? "OpenAiCompatible";
 
   const apply = async (model: string | undefined) => {
     setOpen(false);
@@ -916,28 +914,22 @@ function ConversationModelSwitcher({
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-full mt-1 z-20 min-w-[13rem] rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-lg py-1">
+          <div className="absolute left-0 top-full mt-1 z-20 w-72 max-w-[75vw] rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-lg p-2">
             <MenuModelItem
               label="Default"
               hint={defaultModel}
               active={!override}
               onSelect={() => void apply(undefined)}
             />
-            {catalog.length > 0 && (
-              <div className="my-1 border-t border-neutral-100 dark:border-neutral-800" />
+            {override && (
+              <MenuModelItem label={override} hint="pinned" active onSelect={() => setOpen(false)} />
             )}
-            {catalog.map((m) => (
-              <MenuModelItem
-                key={m.id}
-                label={m.label}
-                hint={m.tier}
-                active={!!override && effective === m.id}
-                onSelect={() => void apply(m.id)}
-              />
-            ))}
-            {override && !catalog.some((m) => m.id === override) && (
-              <MenuModelItem label={override} hint="custom" active onSelect={() => setOpen(false)} />
-            )}
+            <AiModelChoices
+              provider={provider}
+              value={override}
+              onSelect={(id) => void apply(id)}
+              conversation
+            />
           </div>
         </>
       )}
@@ -964,7 +956,7 @@ function MenuModelItem({
     >
       <span className={`w-3 shrink-0 ${active ? "text-violet-600 dark:text-violet-400" : "opacity-0"}`}>✓</span>
       <span className="flex-1 truncate font-mono">{label}</span>
-      {hint && <span className="shrink-0 text-[10px] text-neutral-400">{hint}</span>}
+      {hint && <span className="max-w-[65%] truncate text-[10px] text-neutral-400" title={hint}>{hint}</span>}
     </button>
   );
 }

@@ -21,7 +21,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
-import { catalogFamilyFor, effortSupportFor, type CatalogFamily } from "./model-catalog.js";
+import { catalogFamilyFor, effortSupportFor, type CatalogFamily, type ProviderTag } from "./model-catalog.js";
 import {
   BridgeHarnessProvider,
   BridgeInferenceProvider,
@@ -232,8 +232,8 @@ function logCacheUsage(
  *  - Adaptive-thinking family (Opus 4.6+/Sonnet 4.6/Fable — `anthropic_effort`):
  *    `thinking: {type:"adaptive"}`, plus `output_config.effort` when a valid
  *    effort level is requested. Never `budget_tokens` (rejected with a 400).
- *  - Everything else (Haiku 4.5, Claude 3.7, …): legacy extended thinking via
- *    `budget_tokens` when a budget is provided.
+ *  - Only known legacy families get manual thinking. Newly discovered models
+ *    use provider defaults, since newer Claude models reject budget_tokens.
  * Returns `{}` when no thinking is wanted, so callers can merge unconditionally.
  */
 function anthropicThinkingParams(
@@ -250,7 +250,7 @@ function anthropicThinkingParams(
     }
     return out;
   }
-  if (thinkingBudget) {
+  if (thinkingBudget && /^claude-(?:3-7-sonnet|(?:haiku|sonnet|opus)-4(?:-[015])?)(?:-\d{8}|-latest)?$/.test(model)) {
     return { thinking: { type: "enabled", budget_tokens: thinkingBudget } };
   }
   return {};
@@ -396,10 +396,13 @@ const OPENAI_STOP_MAP: Record<string, string> = {
 class OpenAIProvider implements InferenceProvider {
   private client: OpenAI;
   private readonly isOpenRouter: boolean;
+  private readonly isOpenAI: boolean;
 
   constructor(apiKey: string, baseURL?: string) {
     this.client = new OpenAI({ apiKey, ...(baseURL ? { baseURL } : {}) });
-    this.isOpenRouter = Boolean(baseURL && new URL(baseURL).hostname === "openrouter.ai");
+    const host = new URL(this.client.baseURL).hostname;
+    this.isOpenRouter = host === "openrouter.ai";
+    this.isOpenAI = host === "api.openai.com";
   }
 
   private buildParams(
@@ -456,7 +459,8 @@ class OpenAIProvider implements InferenceProvider {
 
     const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
       model: request.model,
-      max_tokens: request.maxTokens,
+      // New OpenAI reasoning models reject the legacy max_tokens field.
+      ...(this.isOpenAI ? { max_completion_tokens: request.maxTokens } : { max_tokens: request.maxTokens }),
       messages,
     };
     if (request.tools?.length) {
@@ -639,7 +643,7 @@ class OpenAIProvider implements InferenceProvider {
  * Provider tag as it appears in SpacetimeDB's `InferenceProvider` enum.
  * (Note: Spacetime spells it `OpenAi` / `OpenAiCompatible`, not `OpenAI`.)
  */
-export type ProviderTag = "Anthropic" | "OpenAi" | "Ollama" | "OpenAiCompatible";
+export type { ProviderTag };
 
 /** Legacy alias used by self-hosted env-var bootstrap (`createProvider`). */
 export type ProviderType = ProviderTag;

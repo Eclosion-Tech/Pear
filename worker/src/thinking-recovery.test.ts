@@ -41,9 +41,29 @@ test("Anthropic adapter actually omits adaptive thinking on recovery", async () 
   } } };
   for await (const _ of provider.chatStream!(request)) { /* drain */ }
   for await (const _ of provider.chatStream!(answerRecoveryRequest(request, "Anthropic")!)) { /* drain */ }
+  for await (const _ of provider.chatStream!({ ...request, model: "claude-sonnet-5-6" })) { /* drain */ }
+  for await (const _ of provider.chatStream!({ ...request, model: "claude-haiku-4-5-20251001" })) { /* drain */ }
   assert.deepEqual(params[0].thinking, { type: "adaptive" });
   assert.equal(params[1].thinking, undefined);
   assert.equal(params[1].output_config, undefined);
+  assert.equal(params[2].thinking, undefined, "do not impose legacy thinking on discovered models");
+  assert.equal(params[2].output_config, undefined);
+  assert.deepEqual(params[3].thinking, { type: "enabled", budget_tokens: request.thinkingBudget });
+});
+
+test("new OpenAI chat models use max_completion_tokens without changing compatible providers", () => {
+  for (const endpoint of ["https://api.openai.com/v1", "https://example.com/v1"]) {
+    const provider = createProviderFromConfig({
+      id: 1n, provider: { tag: "OpenAi" }, apiKey: "test-key", endpoint,
+      identity: { toHexString: () => "test" }, createdBy: { toHexString: () => "test" },
+      systemPrompt: undefined, model: "gpt-6-luna", maxTokens: request.maxTokens,
+    });
+    const params = (provider as any).buildParams({ ...request, model: "gpt-6-luna" });
+    const native = endpoint === "https://api.openai.com/v1";
+    assert.equal(params.max_completion_tokens, native ? request.maxTokens : undefined);
+    assert.equal(params.max_tokens, native ? undefined : request.maxTokens);
+    assert.equal(params.reasoning_effort, undefined);
+  }
 });
 
 test("unsupported model recovery is skipped instead of sending unknown effort settings", () => {

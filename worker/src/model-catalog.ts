@@ -5,9 +5,9 @@
  * An AI user is configured with a single primary `model`, but a provider API
  * key generally unlocks the *whole* family — so once we know the provider we
  * know which sibling to use for a given tier or for cheap auxiliary work,
- * without any extra credentials or config. This catalog is also surfaced to the
- * agent as its model menu and mirrored in `web/src/lib/aiUserApi.ts` for the
- * human model picker — keep the two in sync.
+ * without any extra credentials or config. The web picker imports this pure
+ * module for fallback suggestions and known tiers. Live discoveries never
+ * change routing or grant new effort controls.
  *
  * Expansibility: `TIERS` is an ordered, append-only ladder, and effort is a
  * per-model capability (see `EffortSupport`). Adding a new model — including a
@@ -15,7 +15,8 @@
  * switches on a fixed tier enum. Keep the IDs current; model names drift.
  */
 
-import type { ProviderTag } from "./providers.js";
+/** SpacetimeDB InferenceProvider enum tags. */
+export type ProviderTag = "Anthropic" | "OpenAi" | "Ollama" | "OpenAiCompatible";
 
 /**
  * Catalog family: the key the model catalog is organized by. Usually the
@@ -181,7 +182,7 @@ export const MODEL_CATALOG: Record<CatalogFamily, CatalogModel[]> = {
   // knobs are conservatively `none` except verified GLM controls: the proxy's passthrough of vendor effort
   // params isn't guaranteed, and a no-op beats a request error. Slugs drift as
   // vendors release; treat these as curated suggestions, not an exhaustive
-  // registry. Keep in sync with web/src/lib/aiUserApi.ts.
+  // registry.
   OpenRouter: [
     {
       id: "anthropic/claude-fable-5",
@@ -285,10 +286,7 @@ export const MODEL_CATALOG: Record<CatalogFamily, CatalogModel[]> = {
       effort: GLM_OPENROUTER_EFFORT,
     },
   ],
-  // Meta Model API (api.meta.ai) — Muse Spark family. NOTE: Meta's dashboard
-  // documents the Responses API (/v1/responses); if chat completions isn't
-  // also exposed, OpenAIProvider (Chat Completions) can't reach it yet — same
-  // constraint as the absent Codex models above.
+  // Meta Model API (api.meta.ai) via Chat Completions.
   Meta: [
     {
       id: "muse-spark-1.1",

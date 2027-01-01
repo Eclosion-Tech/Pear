@@ -33,6 +33,7 @@ import {
   type AiUserProfileRow,
 } from "@/src/hooks/useAiUsers";
 import { useWorkerLiveness } from "@/src/hooks/useOrcha";
+import { AiModelChoices } from "@/src/components/AiModelChoices";
 import { InferenceBackendSection } from "@/src/components/InferenceBackendSection";
 import { useMergeAiUsers } from "@/src/hooks/useAiUsers";
 import {
@@ -47,9 +48,7 @@ import {
   PROVIDER_OPTIONS,
   providerDefaults,
   providerNeedsEndpoint,
-  providerModels,
   PRESET_BY_PROVIDER_NAME,
-  utilityModelFor,
   type ProviderPresetKey,
 } from "@/src/lib/aiUserApi";
 import { resolveWorkspaceWsUri } from "@/src/lib/workspaceConnections";
@@ -210,42 +209,20 @@ function CreateAiUserForm({ onDone }: { onDone: () => void }) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="block">
-          <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">Model</span>
-          <input
-            type="text"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            disabled={busy}
-            placeholder="e.g. claude-haiku-4-5-20251001"
-            className={`${inputCls} font-mono`}
-          />
-          {providerModels(provider).length > 0 && (
-            <span className="mt-1.5 flex flex-wrap items-center gap-1">
-              {providerModels(provider).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setModel(m.id)}
-                  disabled={busy}
-                  title={m.id}
-                  className={`px-2 py-0.5 rounded-md text-[11px] transition-colors disabled:opacity-50 ${
-                    model === m.id
-                      ? "bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900"
-                      : "bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700"
-                  }`}
-                >
-                  {m.label}
-                  <span className="opacity-60"> · {m.tier}</span>
-                </button>
-              ))}
-            </span>
-          )}
-          <span className="mt-1 block text-[11px] text-neutral-400 dark:text-neutral-500">
-            Utility tasks (intent checks, planning) use{" "}
-            <span className="font-mono">{utilityModelFor(provider, model)}</span> to save cost.
-          </span>
-        </label>
+        <div>
+          <label className="block">
+            <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">Model</span>
+            <input
+              type="text"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              disabled={busy}
+              placeholder="Enter a model ID"
+              className={`${inputCls} font-mono`}
+            />
+          </label>
+          <AiModelChoices provider={provider} value={model} onSelect={setModel} disabled={busy} />
+        </div>
 
         {providerNeedsEndpoint(provider) && (
           <label className="block">
@@ -782,34 +759,11 @@ function AiUserRowEditor({
             value={model}
             onChange={(e) => setModel(e.target.value)}
             disabled={rowBusy}
-            placeholder="e.g. claude-haiku-4-5-20251001"
+            aria-label="Model ID"
+            placeholder="Enter a model ID"
             className="w-full rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white disabled:opacity-50 font-mono"
           />
-          {providerModels(preset).length > 0 && (
-            <span className="mt-1.5 flex flex-wrap items-center gap-1">
-              {providerModels(preset).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setModel(m.id)}
-                  disabled={rowBusy}
-                  title={m.id}
-                  className={`px-2 py-0.5 rounded-md text-[11px] transition-colors disabled:opacity-50 ${
-                    model === m.id
-                      ? "bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900"
-                      : "bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700"
-                  }`}
-                >
-                  {m.label}
-                  <span className="opacity-60"> · {m.tier}</span>
-                </button>
-              ))}
-            </span>
-          )}
-          <span className="mt-1 block text-[11px] text-neutral-400 dark:text-neutral-500">
-            Utility tasks (intent checks, planning) use{" "}
-            <span className="font-mono">{utilityModelFor(preset, model)}</span> to save cost.
-          </span>
+          <AiModelChoices provider={preset} value={model} onSelect={setModel} disabled={rowBusy} />
 
           {providerNeedsEndpoint(preset) && (
             <label className="block mt-3">
