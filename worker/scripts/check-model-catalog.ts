@@ -78,7 +78,7 @@ if (dead.length) {
   console.error("\nDEAD slugs (in catalog, gone from OpenRouter):");
   for (const m of dead) console.error(`  ${m.id}  (${m.label})`);
   console.error(
-    "\nUpdate worker/src/model-catalog.ts and web/src/lib/aiUserApi.ts.",
+    "\nReview routing and fallback suggestions in worker/src/model-catalog.ts.",
   );
   process.exit(1);
 }

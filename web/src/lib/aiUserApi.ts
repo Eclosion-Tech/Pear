@@ -23,6 +23,7 @@
  */
 
 import type { Identity } from "spacetimedb";
+import type { CatalogFamily, ProviderTag } from "../../../worker/src/model-catalog";
 
 const HOST_BASE_TEMPLATE =
   process.env.NEXT_PUBLIC_PEAR_AI_USER_API_BASE?.trim() ?? "";
@@ -70,20 +71,14 @@ export function aiUserHostUrl(path = ""): string {
 
 // ── Shared types ────────────────────────────────────────────────────────────
 
-export type ProviderTag = "Anthropic" | "OpenAi" | "Ollama" | "OpenAiCompatible";
+export type { ProviderTag };
 
 /**
  * UI-level provider presets. A preset maps to a SpacetimeDB `InferenceProvider`
  * tag plus defaults; OpenRouter is a preset over `OpenAiCompatible` with a
  * pinned endpoint (the worker's OpenAI-compatible client handles it as-is).
  */
-export type ProviderPresetKey =
-  | "Anthropic"
-  | "OpenAi"
-  | "OpenRouter"
-  | "Meta"
-  | "Ollama"
-  | "OpenAiCompatible";
+export type ProviderPresetKey = CatalogFamily;
 
 export interface ProviderPreset {
   key: ProviderPresetKey;
@@ -99,7 +94,7 @@ export interface ProviderPreset {
 /** Provider picker metadata shared by the AI-user create/edit forms. */
 export const PROVIDER_OPTIONS: ProviderPreset[] = [
   { key: "Anthropic", tag: "Anthropic", label: "Anthropic", defaultModel: "claude-haiku-4-5-20251001", defaultEndpoint: "" },
-  { key: "OpenAi", tag: "OpenAi", label: "OpenAI", defaultModel: "gpt-4.1-mini", defaultEndpoint: "" },
+  { key: "OpenAi", tag: "OpenAi", label: "OpenAI", defaultModel: "gpt-6-luna", defaultEndpoint: "" },
   {
     key: "OpenRouter",
     tag: "OpenAiCompatible",
@@ -141,66 +136,6 @@ export function isExternalMcpProfile(p: { modelName: string }): boolean {
   return p.modelName === EXTERNAL_MCP_MODEL;
 }
 
-// ── Model catalog (UI mirror of worker/src/model-catalog.ts) ────────────────
-// A provider key generally unlocks the whole family, so we can offer tiered
-// quick-picks and tell the operator which cheap sibling the worker uses for
-// utility tasks. This is the picker subset (id/tier/label); the worker catalog
-// is the source of truth (and also carries per-model effort capability). Keep
-// the IDs and tiers in sync. `TIERS` is ordered cheapest → most capable and is
-// append-only — `frontier` sits above `flagship` (Fable 5 / GPT-5.5).
-
-export const TIERS = ["fast", "balanced", "flagship", "frontier"] as const;
-export type ModelTier = (typeof TIERS)[number];
-export interface CatalogModel {
-  id: string;
-  tier: ModelTier;
-  label: string;
-}
-
-export const MODEL_CATALOG: Record<ProviderPresetKey, CatalogModel[]> = {
-  Anthropic: [
-    { id: "claude-fable-5", tier: "frontier", label: "Fable 5" },
-    { id: "claude-opus-4-8", tier: "flagship", label: "Opus 4.8" },
-    { id: "claude-sonnet-4-6", tier: "balanced", label: "Sonnet 4.6" },
-    { id: "claude-haiku-4-5-20251001", tier: "fast", label: "Haiku 4.5" },
-  ],
-  OpenAi: [
-    { id: "gpt-5.6", tier: "frontier", label: "GPT-5.6" },
-    { id: "gpt-5.5", tier: "flagship", label: "GPT-5.5" },
-    { id: "gpt-5.6-mini", tier: "balanced", label: "GPT-5.6 mini" },
-    { id: "gpt-5.6-nano", tier: "fast", label: "GPT-5.6 nano" },
-  ],
-  // OpenRouter slugs are vendor-prefixed; one key unlocks models across
-  // vendors, so the quick-picks span families. Curated suggestions — the
-  // model field accepts any slug. Keep in sync with worker/src/model-catalog.ts.
-  OpenRouter: [
-    { id: "anthropic/claude-fable-5", tier: "frontier", label: "Fable 5" },
-    { id: "openai/gpt-5.6-sol", tier: "frontier", label: "GPT-5.6 Sol" },
-    { id: "google/gemini-3.1-pro-preview", tier: "frontier", label: "Gemini 3.1 Pro" },
-    { id: "x-ai/grok-4.6", tier: "frontier", label: "Grok 4.6" },
-    { id: "anthropic/claude-opus-5", tier: "flagship", label: "Opus 5" },
-    { id: "z-ai/glm-5.3", tier: "flagship", label: "GLM 5.3" },
-    { id: "moonshotai/kimi-k3", tier: "flagship", label: "Kimi K3" },
-    { id: "anthropic/claude-sonnet-5", tier: "balanced", label: "Sonnet 5" },
-    { id: "openai/gpt-5.6-terra", tier: "balanced", label: "GPT-5.6 Terra" },
-    { id: "deepseek/deepseek-v4-pro-0813", tier: "balanced", label: "DeepSeek V4 Pro" },
-    { id: "anthropic/claude-haiku-4.5", tier: "fast", label: "Haiku 4.5" },
-    { id: "google/gemini-3.7-flash", tier: "fast", label: "Gemini 3.7 Flash" },
-    { id: "openai/gpt-5.6-luna", tier: "fast", label: "GPT-5.6 Luna" },
-    { id: "z-ai/glm-5.3-flash", tier: "fast", label: "GLM 5.3 Flash" },
-  ],
-  // Meta Model API (api.meta.ai) — Muse Spark family. NOTE: the dashboard
-  // documents the Responses API (/v1/responses); if chat completions isn't
-  // also exposed, the worker's OpenAI-compatible client can't reach it yet.
-  Meta: [{ id: "muse-spark-1.1", tier: "flagship", label: "Muse Spark 1.1" }],
-  Ollama: [],
-  OpenAiCompatible: [],
-};
-
-export function providerModels(preset: ProviderPresetKey): CatalogModel[] {
-  return MODEL_CATALOG[preset] ?? [];
-}
-
 /**
  * Map an AI user's display provider name (from its public profile) to a UI
  * preset. "OpenRouter" is written by the server when an OpenAI-compatible
@@ -214,12 +149,6 @@ export const PRESET_BY_PROVIDER_NAME: Record<string, ProviderPresetKey> = {
   Ollama: "Ollama",
   "OpenAI Compatible": "OpenAiCompatible",
 };
-
-/** Fast sibling the worker uses for utility tasks; primary model if unknown family. */
-export function utilityModelFor(preset: ProviderPresetKey, primaryModel: string): string {
-  const fast = MODEL_CATALOG[preset]?.find((m) => m.tier === "fast");
-  return fast?.id ?? primaryModel;
-}
 
 export interface AiUserCreateRequest {
   displayName: string;

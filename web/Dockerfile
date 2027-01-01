@@ -13,6 +13,8 @@ RUN pnpm install --frozen-lockfile --filter @pear/web...
 
 COPY packages/ packages/
 COPY server/spacetimedb/snapshot_tables_v2.json server/spacetimedb/
+# The AI user picker shares the worker's dependency-free fallback catalog.
+COPY worker/src/model-catalog.ts worker/src/
 # The web sources include the checked-in SpacetimeDB bindings.
 COPY web/ web/
 # NEXT_PUBLIC_* vars are baked into the bundle at build time.
