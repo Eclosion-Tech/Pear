@@ -35,7 +35,7 @@ import {
 } from "@/src/hooks/useDatabase";
 import type { PropertyDefinitionRow } from "@/src/hooks/useDatabase";
 import { PropertyCell } from "./PropertyCell";
-import { initialFilteredValue, matchesCell, inputCell, type FilterOperator, type FilterRule } from "@/src/lib/filteredRow";
+import { initialFilteredValue, cellPredicate, inputCell, type FilterOperator, type FilterRule } from "@/src/lib/filteredRow";
 import type { PropertyValue } from "@/src/module_bindings/types";
 import { createDocumentRow } from "@/src/lib/createDocumentRow";
 import {
@@ -157,6 +157,7 @@ function opsForType(type: string): FilterOperator[] {
       return ["before", "after", "on", "is_empty", "is_not_empty"];
     case "Relation":
       return ["contains", "does_not_contain", "is_empty", "is_not_empty"];
+    case "Person":
     case "Text":
     case "Url":
     default:
@@ -181,9 +182,9 @@ function configOptions(cfg: string): string[] {
   return Array.isArray(parsed.options) ? (parsed.options as string[]) : [];
 }
 
-type PropValRow = { pageId: bigint; propertyDefinitionId: bigint; value: { tag: string; value: unknown } };
 /** One row's property values, same element type as `usePagePropertyValues`. */
 type RowPropertyValues = ReturnType<typeof usePagePropertyValues>;
+type PropValRow = RowPropertyValues[number];
 const NO_ROW_VALUES: RowPropertyValues = [];
 
 // ─── View config (column widths) ──────────────────────────────────────────────
@@ -555,7 +556,7 @@ export function GridView({ page, databaseKey, scrollPane, embedded, calendarPage
 
   const valueByPageProp = useMemo(() => {
     const map = new Map<string, PropValRow>();
-    for (const v of allPropertyValues as unknown as PropValRow[]) {
+    for (const v of allPropertyValues) {
       map.set(`${v.pageId}|${v.propertyDefinitionId}`, v);
     }
     return map;
@@ -563,12 +564,15 @@ export function GridView({ page, databaseKey, scrollPane, embedded, calendarPage
 
   const filteredRows = useMemo(() => {
     if (activeFilters.length === 0) return rows;
-    return rows.filter((row) =>
-      activeFilters.every(f => matchesCell(f, f.propertyId === null
+    const predicates = activeFilters.map((filter) => {
+      const prop = properties.find((p) => p.id === filter.propertyId);
+      const matches = cellPredicate(filter, prop?.propertyType.tag ?? "Text", users);
+      return (row: PageRow) => matches(filter.propertyId === null
         ? { tag: "Text", value: row.title ?? "" }
-        : valueByPageProp.get(`${row.id}|${f.propertyId}`)?.value)),
-    );
-  }, [rows, activeFilters, valueByPageProp, properties]);
+        : valueByPageProp.get(`${row.id}|${filter.propertyId}`)?.value);
+    });
+    return rows.filter((row) => predicates.every((matches) => matches(row)));
+  }, [rows, activeFilters, valueByPageProp, properties, users]);
 
   function addFilter() {
     const firstProp = properties[0] ?? null;
@@ -1082,10 +1086,10 @@ export function GridView({ page, databaseKey, scrollPane, embedded, calendarPage
         const options = parseSelectConfig(config).options;
         if (Object.hasOwn(inputs, key)) {
           const value = inputCell(type, inputs[key]);
-          if (value && rules.every(f => matchesCell(f, value))) return { value };
+          if (value && rules.every(f => cellPredicate(f, type, users)(value))) return { value };
           setRowError(`Choose a value for ${name} that matches every active filter.`);
         } else {
-          const seed = initialFilteredValue(type, rules, fallback, options);
+          const seed = initialFilteredValue(type, rules, fallback, options, users);
           if (seed.conflict) throw new Error(`The filters for ${name} conflict or contain an invalid value. Adjust them before adding a row.`);
           if (!seed.needsInput) return seed;
         }
@@ -3097,7 +3101,7 @@ function FilterValueInput({
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder="Value…"
+      placeholder={propType === "Person" ? "Name or email…" : "Value…"}
       className={`${sharedCls} w-32`}
     />
   );
@@ -3112,6 +3116,7 @@ function PropertyTypeIcon({ type }: { type: string }) {
     Date: "📅",
     Select: "◉",
     MultiSelect: "☰",
+    Person: "👤",
     Relation: "↗",
     Checkbox: "✓",
     Url: "🔗",
