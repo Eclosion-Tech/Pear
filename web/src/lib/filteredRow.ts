@@ -69,6 +69,40 @@ function matchesTextOp(
   }
 }
 
+type FilterUser = {
+  identity: { toHexString(): string };
+  name: string;
+  email: string;
+};
+
+// Resolve the same identities PersonCell displays once per rule, including
+// when checking a new row's default. A missing cell has no assignees.
+export function cellPredicate(
+  filter: FilterRule,
+  type: string,
+  users: readonly FilterUser[],
+): (cell?: PropertyValue) => boolean {
+  if (type !== "Person") return (cell) => matchesCell(filter, cell);
+
+  const { operator, value } = filter;
+  const checkEmpty = operator === "is_empty" || operator === "is_not_empty";
+  const query = value.trim();
+  if (!checkEmpty && !query) return () => true;
+
+  const op = operator === "is" || operator === "is_not" ? "is" : "contains";
+  const matchingIds = new Set<string>();
+  for (const user of users) {
+    if (checkEmpty || matchesTextOp(user.name, op, query) || matchesTextOp(user.email, op, query)) {
+      matchingIds.add(user.identity.toHexString());
+    }
+  }
+  const negate = operator === "is_empty" || operator === "is_not" || operator === "does_not_contain";
+  return (cell) => {
+    const matched = cell?.tag === "Person" && cell.value.some((id) => matchingIds.has(id));
+    return negate ? !matched : matched;
+  };
+}
+
 export function matchesCell(
   filter: FilterRule,
   val?: { tag: string; value: unknown },
@@ -166,10 +200,13 @@ export function initialFilteredValue(
   filters: FilterRule[],
   fallback: PropertyValue | undefined,
   options: string[],
+  users: readonly FilterUser[] = [],
 ): { value?: PropertyValue; needsInput?: boolean; conflict?: boolean } {
-  const accepts = (v?: PropertyValue) =>
-    filters.every((f) => matchesCell(f, v));
+  const predicates = filters.map((f) => cellPredicate(f, type, users));
+  const accepts = (v?: PropertyValue) => predicates.every((matches) => matches(v));
   if (accepts(fallback)) return { value: fallback };
+  // A name fragment is not an identity. Never assign someone by guessing.
+  if (type === "Person") return accepts() ? {} : { needsInput: true };
   if (filters.some((f) => f.operator === "is_empty"))
     return accepts() ? {} : { conflict: true };
 

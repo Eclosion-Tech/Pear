@@ -10,6 +10,16 @@ function rule(operator: FilterRule["operator"], value = ""): FilterRule {
 }
 
 describe("new rows in a filtered view", () => {
+  it("checks the default owner without assigning people from partial names", () => {
+    const users = [{ identity: { toHexString: () => "aa" }, name: "Alex Lee", email: "alex@example.org" }];
+    const me = { tag: "Person" as const, value: ["aa"] };
+    const owner = (filter: FilterRule) => initialFilteredValue("Person", [filter], me, [], users);
+    expect(owner(rule("contains", "alex"))).toEqual({ value: me });
+    expect(owner(rule("contains", "Sam"))).toEqual({ needsInput: true });
+    expect(owner(rule("does_not_contain", "Alex"))).toEqual({});
+    expect(owner(rule("is_empty"))).toEqual({});
+  });
+
   it("keeps matching defaults and overrides a conflicting status", () => {
     const defaults = { tag: "Select" as const, value: "Open" };
     expect(
