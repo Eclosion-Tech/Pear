@@ -178,7 +178,7 @@ function AddUserForm({ onDone }: { onDone: () => void }) {
  * case here is the action fails with a clear error message; the UI still
  * surfaces a confirm() before demotion to keep the foot-gun visible.
  */
-export function MembersSettings() {
+export function MembersSettings({ invitations }: { invitations?: React.ReactNode }) {
   const { users, isReady } = useUsers();
   const { user: currentUser } = useCurrentUser();
   const setUserAdmin = useSetUserAdmin();
@@ -227,7 +227,7 @@ export function MembersSettings() {
         <h2 className="text-sm font-medium text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
           Members
         </h2>
-        {currentUserIsAdmin && !addOpen && (
+        {invitations === undefined && currentUserIsAdmin && !addOpen && (
           <button
             type="button"
             onClick={() => setAddOpen(true)}
@@ -247,7 +247,8 @@ export function MembersSettings() {
         )}
       </p>
 
-      {currentUserIsAdmin && addOpen && (
+      {invitations}
+      {invitations === undefined && currentUserIsAdmin && addOpen && (
         <AddUserForm onDone={() => setAddOpen(false)} />
       )}
 

@@ -25,7 +25,11 @@ import { WorkspaceHealthSettings } from "@/src/components/WorkspaceHealthSetting
 import { GoogleCalendarSettings } from "@/src/components/GoogleCalendarSettings";
 import { MailSettings } from "@/src/components/MailSettings";
 
-type Props = { workspacePath: string; showHealth?: boolean };
+type Props = {
+  workspacePath: string;
+  showHealth?: boolean;
+  memberInvitations?: React.ReactNode;
+};
 
 export function WorkspaceSettings(props: Props) {
   return (
@@ -35,7 +39,7 @@ export function WorkspaceSettings(props: Props) {
   );
 }
 
-function SettingsLayout({ workspacePath, showHealth = false }: Props) {
+function SettingsLayout({ workspacePath, showHealth = false, memberInvitations }: Props) {
   const params = useSearchParams();
   const requested = params?.get("section");
   const sections = settingsSections.filter(
@@ -88,7 +92,7 @@ function SettingsLayout({ workspacePath, showHealth = false }: Props) {
             <AiUsersSettings selectedUser={params?.get("user")} />
           )}
           {section === "agent-policy" && <AgentPolicySettings />}
-          {section === "members" && <MembersSettings />}
+          {section === "members" && <MembersSettings invitations={memberInvitations} />}
           {section === "workspaces" && <WorkspaceConnectionsPanel />}
           {section === "storage" && <StorageUsagePanel />}
           {section === "imports" && <NotionImportPanel />}
