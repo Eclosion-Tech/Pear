@@ -25,6 +25,11 @@ vi.mock("spacetimedb/react", () => ({
   useSpacetimeDB: () => ({}),
   useReducer: () => vi.fn(),
 }));
+vi.mock("../hooks/useScopedTable", () => ({
+  useScopedTable: (table: string, _sql: string, filter: (row: unknown) => boolean) => ({
+    rows: data[table].filter(filter), ready: true,
+  }),
+}));
 
 const goals = [
   { title: "Solo", owners: ["aa"] },
