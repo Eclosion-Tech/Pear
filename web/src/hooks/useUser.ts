@@ -3,6 +3,8 @@
 import { useMemo } from "react";
 import { useTable, useSpacetimeDB, useReducer } from "spacetimedb/react";
 import { tables, reducers } from "@/src/module_bindings";
+import type { User } from "@/src/module_bindings/types";
+import { useScopedTable } from "./useScopedTable";
 
 /** All authenticated users in the workspace, deduplicated by email.
  *  The same person can have multiple Identity rows (different sessions/devices).
@@ -14,11 +16,16 @@ import { tables, reducers } from "@/src/module_bindings";
  *  unmemoized rebuild would churn every UserRow identity each render
  *  (ticket 14378). */
 export function useUsers() {
-  const [users, isReady] = useTable(tables.user);
+  // SDK 2.0.3's useTable listeners can restore the initial "loading" flag
+  // on a user update. Track readiness for the current connection instead.
+  const { rows: users, ready: isReady } = useScopedTable<User>(
+    tables.user,
+    "SELECT * FROM user",
+    user => user.isAuthenticated,
+  );
   const deduped = useMemo(() => {
-    const authenticated = users.filter((u) => u.isAuthenticated);
-    const byEmail = new Map<string, (typeof authenticated)[number]>();
-    for (const u of authenticated) {
+    const byEmail = new Map<string, User>();
+    for (const u of users) {
       const key = u.email || u.identity.toHexString();
       const existing = byEmail.get(key);
       if (!existing) {
